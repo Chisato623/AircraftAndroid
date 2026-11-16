@@ -1,0 +1,102 @@
+@startuml
+
+abstract class EnemyFactory {
+  + {abstract} createEnemy() : AbstractAircraft
+  + {static} createRandomEnemy() : AbstractAircraft
+  + {static} createBoss() : AbstractAircraft
+  + {static} createBoss(hp: int) : AbstractAircraft
+}
+
+class MobEnemyFactory {
+  + createEnemy() : AbstractAircraft
+}
+
+class EliteEnemyFactory {
+  + createEnemy() : AbstractAircraft
+}
+
+class EliteEnemyPlusFactory {
+  + createEnemy() : AbstractAircraft
+}
+
+class EliteEnemyProFactory {
+  + createEnemy() : AbstractAircraft
+}
+
+class BossEnemyFactory {
+  - hp : int
+  + BossEnemyFactory(hp: int)
+  + createEnemy() : AbstractAircraft
+}
+
+abstract class AbstractAircraft {
+  # maxHp : int
+  # hp : int
+  # destroyScore : int
+  # shootStrategy : ShootStrategy
+  + decreaseHp(decrease: int) : void
+  + increaseHp(increase: int) : void
+  + getHp() : int
+  + scaleHp(factor: double) : void
+  + scaleSpeed(factor: double) : void
+  + getDestroyScore() : int
+  + shoot() : List<BaseBullet>
+}
+
+class MobEnemy {
+  + MobEnemy(int locationX, int locationY, int speedX, int speedY, int hp)
+  + forward() : void
+  + shoot() : List<BaseBullet>
+}
+
+class EliteEnemy {
+  + EliteEnemy(int locationX, int locationY, int speedX, int speedY, int hp)
+  + forward() : void
+  + shoot() : List<BaseBullet>
+}
+
+class EliteEnemyPlus {
+  + EliteEnemyPlus(int locationX, int locationY, int speedX, int speedY, int hp)
+  + forward() : void
+  + shoot() : List<BaseBullet>
+}
+
+class EliteEnemyPro {
+  + EliteEnemyPro(int locationX, int locationY, int speedX, int speedY, int hp)
+  + forward() : void
+  + shoot() : List<BaseBullet>
+}
+
+class BossEnemy {
+  + BossEnemy(int locationX, int locationY, int speedX, int speedY, int hp)
+  + forward() : void
+  + shoot() : List<BaseBullet>
+}
+
+class Game {
+  - enemyAircrafts : List<AbstractAircraft>
+}
+
+EnemyFactory <|-- MobEnemyFactory
+EnemyFactory <|-- EliteEnemyFactory
+EnemyFactory <|-- EliteEnemyPlusFactory
+EnemyFactory <|-- EliteEnemyProFactory
+EnemyFactory <|-- BossEnemyFactory
+
+AbstractAircraft <|-- MobEnemy
+AbstractAircraft <|-- EliteEnemy
+AbstractAircraft <|-- EliteEnemyPlus
+AbstractAircraft <|-- EliteEnemyPro
+AbstractAircraft <|-- BossEnemy
+
+MobEnemyFactory ..> MobEnemy
+EliteEnemyFactory ..> EliteEnemy
+EliteEnemyPlusFactory ..> EliteEnemyPlus
+EliteEnemyProFactory ..> EliteEnemyPro
+BossEnemyFactory ..> BossEnemy
+
+EnemyFactory ..> AbstractAircraft
+
+Game ..> EnemyFactory
+
+@enduml

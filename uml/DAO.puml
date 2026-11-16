@@ -1,0 +1,46 @@
+@startuml
+
+skinparam classAttributeIconSize 0
+
+class GameRecord implements Serializable {
+  - playerId : int
+  - playerName : String
+  - score : int
+  - recordTime : LocalDateTime
+  + getPlayerId() : int
+  + getPlayerName() : String
+  + getScore() : int
+  + getRecordTime() : LocalDateTime
+}
+
+interface RecordDao {
+  + addRecord(GameRecord) : void
+  + getAllRecords() : List<GameRecord>
+  + getTopN(int) : List<GameRecord>
+  + printScoreBoard() : void
+}
+
+class RecordDaoImpl {
+  - records : List<GameRecord>
+  - DATA_FILE : String = "scoreboard.dat"
+  + addRecord(GameRecord) : void
+  + getAllRecords() : List<GameRecord>
+  + getTopN(int) : List<GameRecord>
+  + printScoreBoard() : void
+  - loadRecords() : void
+  - saveRecords() : void
+}
+
+RecordDao <|.. RecordDaoImpl
+RecordDaoImpl ..> GameRecord
+
+class Game {
+  - recordDao : RecordDao
+  - score : int
+  + handleGameOver() : void
+  + showScoreBoardDialog() : void
+}
+
+Game o--> RecordDao
+
+@enduml

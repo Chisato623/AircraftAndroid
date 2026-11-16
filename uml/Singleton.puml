@@ -1,0 +1,19 @@
+@startuml
+
+class HeroAircraft {
+  - {static} heroAircraft : HeroAircraft {volatile}
+  - fireMode : int
+  - fireModeCounter : int
+  + {static} FIRE_MODE_NORMAL : int = 0
+  + {static} FIRE_MODE_SCATTER : int = 1
+  + {static} FIRE_MODE_CIRCULAR : int = 2
+  - HeroAircraft()
+  + {static} getHeroAircraft() : HeroAircraft
+  + setFireMode(mode : int) : void
+  + getFireMode() : int
+  + decreaseFireModeCounter() : void
+  + forward() : void
+  + shoot() : List<BaseBullet>
+}
+
+@enduml

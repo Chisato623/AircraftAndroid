@@ -1,0 +1,44 @@
+@startuml
+
+interface Interface {
+}
+
+abstract class AbstractClass {
+}
+
+class Class {
+  + publicField: String
+  - privateField: int
+  # protectedField: Date
+  + {static} staticField: String
+  + Constructor(int param1)
+  + method(int param1, String param2): void
+  + {abstract} abstractMethod(): int
+  + {static} staticMethod(int param1, String param2): String
+}
+
+abstract class ParentA
+class ChildB
+ParentA <|-- ChildB
+
+interface InterfaceC
+class ImplD
+InterfaceC <|.. ImplD
+
+class DependE
+class DependF
+DependE ..> DependF
+
+class AssocG
+class AssocH
+AssocG --> AssocH
+
+class WholeI
+class PartJ
+WholeI o--> PartJ
+
+class WholeK
+class PartL
+WholeK *--> PartL
+
+@enduml

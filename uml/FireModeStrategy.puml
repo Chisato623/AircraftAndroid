@@ -1,0 +1,101 @@
+@startuml
+
+interface ShootStrategy {
+  + shoot(locationX : int, locationY : int) : List<BaseBullet>
+}
+
+class NoShootStrategy {
+  + shoot(locationX : int, locationY : int) : List<BaseBullet>
+}
+
+class EnemySingleShootStrategy {
+  + shoot(locationX : int, locationY : int) : List<BaseBullet>
+}
+
+class EnemyDoubleShootStrategy {
+  + shoot(locationX : int, locationY : int) : List<BaseBullet>
+}
+
+class EnemyScatterShootStrategy {
+  + shoot(locationX : int, locationY : int) : List<BaseBullet>
+}
+
+class EnemyRingShootStrategy {
+  + shoot(locationX : int, locationY : int) : List<BaseBullet>
+}
+
+class HeroNormalShootStrategy {
+  - shootNum : int = 1
+  - power : int = 30
+  - direction : int = -1
+  + shoot(locationX : int, locationY : int) : List<BaseBullet>
+}
+
+class HeroScatterShootStrategy {
+  - power : int = 30
+  + shoot(locationX : int, locationY : int) : List<BaseBullet>
+}
+
+class HeroCircularShootStrategy {
+  - power : int = 30
+  + shoot(locationX : int, locationY : int) : List<BaseBullet>
+}
+
+abstract class AbstractAircraft {
+  # shootStrategy : ShootStrategy
+  + shoot() : List<BaseBullet>
+}
+
+class HeroAircraft {
+  - {static} heroAircraft : HeroAircraft {volatile}
+  - fireMode : int
+  - fireModeCounter : int
+  + {static} FIRE_MODE_NORMAL : int = 0
+  + {static} FIRE_MODE_SCATTER : int = 1
+  + {static} FIRE_MODE_CIRCULAR : int = 2
+  - HeroAircraft()
+  + {static} getHeroAircraft() : HeroAircraft
+  + setFireMode(mode : int) : void
+  + getFireMode() : int
+  + decreaseFireModeCounter() : void
+}
+
+class MobEnemy {
+  + forward() : void
+}
+
+class EliteEnemy {
+  + forward() : void
+}
+
+class EliteEnemyPlus {
+  + forward() : void
+}
+
+class EliteEnemyPro {
+  + forward() : void
+}
+
+class BossEnemy {
+  + forward() : void
+}
+
+ShootStrategy <|.. NoShootStrategy
+ShootStrategy <|.. EnemySingleShootStrategy
+ShootStrategy <|.. EnemyDoubleShootStrategy
+ShootStrategy <|.. EnemyScatterShootStrategy
+ShootStrategy <|.. EnemyRingShootStrategy
+ShootStrategy <|.. HeroNormalShootStrategy
+ShootStrategy <|.. HeroScatterShootStrategy
+ShootStrategy <|.. HeroCircularShootStrategy
+
+AbstractAircraft <|-- HeroAircraft
+AbstractAircraft <|-- MobEnemy
+AbstractAircraft <|-- EliteEnemy
+AbstractAircraft <|-- EliteEnemyPlus
+AbstractAircraft <|-- EliteEnemyPro
+AbstractAircraft <|-- BossEnemy
+
+AbstractAircraft o--> ShootStrategy
+
+@enduml

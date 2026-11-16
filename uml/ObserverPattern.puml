@@ -1,0 +1,39 @@
+@startuml
+
+skinparam classAttributeIconSize 0
+
+interface PropEffectObserver {
+  + onBombCollected() : void
+  + onFrozenCollected() : void
+}
+
+abstract class AbstractProp {
+  # observer : PropEffectObserver
+  + setObserver(PropEffectObserver) : void
+  + effect() : void
+}
+
+class BombProp {
+  + effect() : void
+}
+
+class FrozenProp {
+  + effect() : void
+}
+
+class Game {
+  - enemyBullets : List<BaseBullet>
+  - enemyAircrafts : List<AbstractAircraft>
+  - enemyBulletFreezeCounter : int
+  + onBombCollected() : void
+  + onFrozenCollected() : void
+}
+
+AbstractProp <|-- BombProp
+AbstractProp <|-- FrozenProp
+
+AbstractProp o-- PropEffectObserver
+
+Game ..|> PropEffectObserver
+
+@enduml

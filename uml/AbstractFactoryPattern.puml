@@ -1,0 +1,56 @@
+@startuml
+
+class PropFactory {
+  - {static} random : Random
+  + {static} createProp(type: PropType) : AbstractProp
+  + {static} createRandomProp() : AbstractProp
+}
+
+enum PropType {
+  BOMB
+  FIRE
+  SUPERFIRE
+  FROZEN
+  HEALTH
+}
+
+abstract class AbstractProp {
+  + effect() : void
+}
+
+class BombProp {
+  + effect() : void
+}
+
+class FireProp {
+  + effect() : void
+}
+
+class SuperFireProp {
+  + effect() : void
+}
+
+class FrozenProp {
+  + effect() : void
+}
+
+class HealthProp {
+  + effect() : void
+}
+
+class Game {
+  - dropProps : List<AbstractProp>
+}
+
+AbstractProp <|-- BombProp
+AbstractProp <|-- FireProp
+AbstractProp <|-- SuperFireProp
+AbstractProp <|-- FrozenProp
+AbstractProp <|-- HealthProp
+
+PropFactory ..> PropType
+PropFactory ..> AbstractProp
+
+Game ..> PropFactory
+
+@enduml

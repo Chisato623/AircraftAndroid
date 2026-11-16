@@ -1,0 +1,74 @@
+@startuml
+
+abstract class AbstractDifficulty {
+  #{static} BOSS_SCORE_THRESHOLD : int = 500
+  # initialHp : int = 500
+  # bossHpIncrement : int = 0
+  # currentBossHp : int = 500
+  # tickCount : int = 0
+  --
+  + {static} createDifficulty(index : int) : AbstractDifficulty
+  + {abstract} updateDifficulty(game : Game) : void
+  + {abstract} canSpawnBoss() : boolean
+  + reset() : void
+  + getBossHp() : int
+  + onBossSpawned() : void
+  + {abstract} getDifficultyName() : String
+  + {abstract} getDifficultyIndex() : int
+}
+
+class SimpleDifficulty {
+  + updateDifficulty(game : Game) : void
+  + canSpawnBoss() : boolean
+  + getDifficultyName() : String
+  + getDifficultyIndex() : int
+}
+
+class MediumDifficulty {
+  - SCALE_INTERVAL : int = 125 {static}
+  - lastScaleTick : int = 0
+  --
+  + updateDifficulty(game : Game) : void
+  + canSpawnBoss() : boolean
+  + reset() : void
+  + getDifficultyName() : String
+  + getDifficultyIndex() : int
+  - applyScaling(game : Game) : void
+}
+
+class HardDifficulty {
+  - BOSS_HP_INCREMENT : int = 250 {static}
+  - SCALE_INTERVAL : int = 125 {static}
+  - lastScaleTick : int = 0
+  --
+  + updateDifficulty(game : Game) : void
+  + canSpawnBoss() : boolean
+  + reset() : void
+  + getDifficultyName() : String
+  + getDifficultyIndex() : int
+  - applyScaling(game : Game) : void
+}
+
+class Game {
+  - difficulty : AbstractDifficulty
+  - enemySpawnCycle : double
+  - enemySpeedFactor : double
+  - enemyHpFactor : double
+  - shootCycle : double
+  - enemyShootCycle : int
+  - score : int
+  - nextBossScoreThreshold : int
+  --
+  + action() : void
+  - startGame() : void
+  - hasBossAlive() : boolean
+  - applyDifficultyScaling(enemy : AbstractAircraft) : void
+}
+
+AbstractDifficulty <|-- SimpleDifficulty
+AbstractDifficulty <|-- MediumDifficulty
+AbstractDifficulty <|-- HardDifficulty
+
+Game o--> AbstractDifficulty
+
+@enduml
