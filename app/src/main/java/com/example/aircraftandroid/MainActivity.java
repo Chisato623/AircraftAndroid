@@ -1,5 +1,7 @@
 package com.example.aircraftandroid;
 
+import android.content.Intent;
+import android.database.sqlite.SQLiteException;
 import android.os.Bundle;
 import android.graphics.Color;
 import android.view.Gravity;
@@ -7,6 +9,7 @@ import android.view.View;
 import android.view.WindowManager;
 import android.widget.*;
 import android.text.InputType;
+import android.util.Log;
 import androidx.activity.OnBackPressedCallback;
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
@@ -21,7 +24,6 @@ public final class MainActivity extends AppCompatActivity {
     private static final int MAX_VOLUME_PERCENT = 100;
     private FrameLayout container;
     private AudioManager audio;
-    private RecordStore records;
     private BaseGame gameView;
     private AlertDialog dialog;
     private boolean foreground;
@@ -35,7 +37,6 @@ public final class MainActivity extends AppCompatActivity {
         int legacyVolume = getPreferences(MODE_PRIVATE).getBoolean("muted", false) ? 0 : MAX_VOLUME_PERCENT;
         int savedVolume = getPreferences(MODE_PRIVATE).getInt(VOLUME_PREFERENCE, legacyVolume);
         audio = new AudioManager(this, savedVolume / (float) MAX_VOLUME_PERCENT);
-        records = new RecordStore(this);
         selectedDifficulty = state == null ? getPreferences(MODE_PRIVATE).getInt("difficulty", 0) : state.getInt("difficulty", 0);
         container = new FrameLayout(this);
         container.setBackgroundColor(0xFF071019);
@@ -163,27 +164,46 @@ public final class MainActivity extends AppCompatActivity {
         id.setInputType(InputType.TYPE_CLASS_NUMBER);
         String lastId = getPreferences(MODE_PRIVATE).getString("player_id", "");
         id.setText(lastId); id.setSelectAllOnFocus(true);
-        dialog = new AlertDialog.Builder(this).setTitle("游戏结束 · 得分 " + score)
+        AlertDialog result = new AlertDialog.Builder(this).setTitle("游戏结束 · 得分 " + score)
                 .setMessage("输入玩家 ID 保存成绩，同一 ID 保留最高分。")
                 .setView(id).setPositiveButton("保存成绩", null)
                 .setNeutralButton("再来一次", (d, w) -> startGame())
                 .setNegativeButton("返回菜单", (d, w) -> showMenu()).setCancelable(false).create();
-        dialog.setOnShowListener(d -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+        dialog = result;
+        result.setOnShowListener(d -> result.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
             try {
                 int playerId = Integer.parseInt(id.getText().toString().trim());
                 if (playerId < 0) throw new NumberFormatException();
-                records.save(playerId, score);
-                getPreferences(MODE_PRIVATE).edit().putString("player_id", String.valueOf(playerId)).apply();
-                showMenu(); showLeaderboard();
+                v.setEnabled(false);
+                saveScore(result, id, v, playerId, score);
             } catch (NumberFormatException e) { id.setError("请输入 0 至 2147483647 的数字 ID"); }
         }));
-        dialog.show();
+        result.show();
     }
+
+    private void saveScore(AlertDialog result, EditText id, View button, int playerId, int score) {
+        RecordStore.IO.execute(() -> {
+            try (RecordStore store = new RecordStore(this)) {
+                store.save(playerId, score);
+                getPreferences(MODE_PRIVATE).edit().putString("player_id", String.valueOf(playerId)).apply();
+                runOnUiThread(() -> {
+                    if (dialog != result || isFinishing() || isDestroyed()) return;
+                    showMenu();
+                    showLeaderboard();
+                });
+            } catch (SQLiteException exception) {
+                Log.w("MainActivity", "Cannot save score", exception);
+                runOnUiThread(() -> {
+                    if (dialog != result || isFinishing() || isDestroyed()) return;
+                    id.setError("保存成绩失败，请重试");
+                    button.setEnabled(true);
+                });
+            }
+        });
+    }
+
     private void showLeaderboard() {
-        dismissDialog();
-        dialog = new AlertDialog.Builder(this).setTitle("排行榜 · 前十名")
-                .setMessage(records.topTen()).setPositiveButton("关闭", (d, w) -> dialog = null).create();
-        dialog.show();
+        startActivity(new Intent(this, LeaderboardActivity.class));
     }
     private void dismissDialog() { if (dialog != null) { dialog.dismiss(); dialog = null; } }
     @Override protected void onResume() {

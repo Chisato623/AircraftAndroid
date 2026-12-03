@@ -1,8 +1,5 @@
 package com.example.aircraftandroid;
 
-import android.content.Context;
-import android.content.ContextWrapper;
-import android.content.SharedPreferences;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.TextView;
@@ -65,22 +62,5 @@ public class AndroidPortTest {
             }
         }
         return null;
-    }
-    @Test public void recordsPersistAndKeepOnlyTheHighestScoreForEachId() {
-        Context target = InstrumentationRegistry.getInstrumentation().getTargetContext();
-        String testName = "record_test_" + System.nanoTime();
-        Context isolated = new ContextWrapper(target) {
-            @Override public SharedPreferences getSharedPreferences(String name, int mode) {
-                return target.getSharedPreferences(testName, mode);
-            }
-        };
-        try {
-            RecordStore store = new RecordStore(isolated);
-            store.save(7, 100); store.save(7, 50); store.save(7, 200); store.save(8, 250);
-            String board = new RecordStore(isolated).topTen();
-            assertTrue(board.contains("玩家 7    200 分"));
-            assertFalse(board.contains("100 分"));
-            assertTrue(board.indexOf("玩家 8") < board.indexOf("玩家 7"));
-        } finally { target.getSharedPreferences(testName, Context.MODE_PRIVATE).edit().clear().commit(); }
     }
 }

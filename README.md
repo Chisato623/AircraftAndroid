@@ -19,7 +19,7 @@ Gradle Wrapper 已将依赖缓存、Gradle 分发包及自动下载的 JDK 固�
 
 操作：拖动手指控制飞机（相对移动，按下不会瞬移），右上角或返回键暂停。
 切入后台会暂停游戏及音频，回到前台点击“继续”恢复；Android 回收进程或重建 Activity 时回到菜单，已保存成绩保留。
-成绩保存在应用私有存储中，按数字玩家 ID 保留最高分，无需存储权限。卸载应用会移除本地成绩。
+成绩保存在应用私有 SQLite 数据库中，按数字玩家 ID 保留最高分。打开「排行榜」可查看前十名，点按成绩并确认后可删除。首次打开数据库时会导入旧版的本地成绩。
 
 验证命令：`gradlew.bat :app:testDebugUnitTest :app:lintDebug :desktop:classes`。
 连接设备后可运行 `gradlew.bat :app:connectedDebugAndroidTest`，验证碰撞、道具、重开、排行榜与后台恢复行为。
