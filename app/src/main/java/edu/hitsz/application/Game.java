@@ -11,6 +11,8 @@ import java.util.List;
 public final class Game implements PropEffectObserver {
     public static final int TICK_MS = 40;
     public interface Events {
+        void sound(String name);
+        void bossMusic(boolean boss);
         void gameOver(int score);
     }
 
@@ -53,6 +55,7 @@ public final class Game implements PropEffectObserver {
             enemies.add(EnemyFactory.createBoss(difficulty.getBossHp()));
             difficulty.onBossSpawned();
             nextBossScore += AbstractDifficulty.BOSS_SCORE_THRESHOLD;
+            events.bossMusic(true);
         }
         hero.decreaseFireModeCounter();
         if (++shootCounter >= shootCycle) {
@@ -78,6 +81,7 @@ public final class Game implements PropEffectObserver {
         backgroundTop = (backgroundTop + 1) % Main.WINDOW_HEIGHT;
         if (hero.getHp() <= 0) {
             over = true;
+            events.sound("game_over");
             events.gameOver(score);
         }
     }
@@ -96,6 +100,7 @@ public final class Game implements PropEffectObserver {
             int dx = bullet.getLocationX() - hero.getLocationX();
             int dy = bullet.getLocationY() - hero.getLocationY();
             if (dx * dx + dy * dy <= 25) {
+                events.sound("bullet_hit");
                 hero.decreaseHp(bullet.getPower());
                 bullet.vanish();
             }
@@ -104,6 +109,7 @@ public final class Game implements PropEffectObserver {
             if (bullet.notValid()) continue;
             for (AbstractAircraft enemy : enemies) {
                 if (enemy.notValid() || !enemy.crash(bullet)) continue;
+                events.sound("bullet_hit");
                 enemy.decreaseHp(bullet.getPower());
                 bullet.vanish();
                 if (enemy.notValid()) destroyed(enemy);
@@ -120,6 +126,7 @@ public final class Game implements PropEffectObserver {
         if (hero.getHp() <= 0) return;
         for (AbstractProp prop : props) {
             if (prop.notValid() || !hero.crash(prop)) continue;
+            if (!(prop instanceof BombProp)) events.sound("get_supply");
             if (prop instanceof FireProp) hero.setFireMode(HeroAircraft.FIRE_MODE_SCATTER);
             else if (prop instanceof SuperFireProp) hero.setFireMode(HeroAircraft.FIRE_MODE_CIRCULAR);
             else if (prop instanceof HealthProp) hero.increaseHp(100);
@@ -131,6 +138,7 @@ public final class Game implements PropEffectObserver {
     private void destroyed(AbstractAircraft enemy) {
         score += enemy.getDestroyScore();
         int drops = enemy instanceof BossEnemy ? 3 : (score % 50 == 0 ? 1 : 0);
+        if (enemy instanceof BossEnemy) events.bossMusic(false);
         for (int i = 0; i < drops; i++) {
             AbstractProp prop = PropFactory.createRandomProp();
             prop.setObserver(this);
@@ -139,6 +147,7 @@ public final class Game implements PropEffectObserver {
     }
 
     @Override public void onBombCollected() {
+        events.sound("bomb_explosion");
         for (BaseBullet bullet : enemyBullets) bullet.vanish();
         for (AbstractAircraft enemy : enemies) {
             if (enemy.notValid() || enemy instanceof BossEnemy) continue;

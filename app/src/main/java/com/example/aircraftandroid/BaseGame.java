@@ -15,6 +15,8 @@ import edu.hitsz.application.Game;
 import edu.hitsz.application.ImageManager;
 import edu.hitsz.application.Main;
 import edu.hitsz.basic.AbstractFlyingObject;
+import edu.hitsz.music.MySoundPool;
+import java.util.function.Consumer;
 import java.util.function.IntConsumer;
 
 /** Renders the game on a worker thread while Android owns input and dialogs. */
@@ -30,10 +32,15 @@ final class BaseGame extends SurfaceView implements SurfaceHolder.Callback, Runn
     private boolean foreground, paused, surfaceReady, redraw;
     private Thread renderThread;
 
-    BaseGame(Context context, int difficulty, IntConsumer gameOver, Runnable pauseRequested) {
+    BaseGame(Context context, int difficulty, MySoundPool sounds, Consumer<Boolean> bossMusic,
+             IntConsumer gameOver, Runnable pauseRequested) {
         super(context);
         this.pauseRequested = pauseRequested;
-        game = new Game(difficulty, score -> onUi(() -> gameOver.accept(score)));
+        game = new Game(difficulty, new Game.Events() {
+            @Override public void sound(String name) { onUi(() -> sounds.play(name)); }
+            @Override public void bossMusic(boolean boss) { onUi(() -> bossMusic.accept(boss)); }
+            @Override public void gameOver(int score) { onUi(() -> gameOver.accept(score)); }
+        });
         background = difficulty == 0 ? ImageManager.BACKGROUND_IMAGE
                 : difficulty == 1 ? ImageManager.BACKGROUND_IMAGE_3 : ImageManager.BACKGROUND_IMAGE_5;
         setContentDescription("飞机大战：拖动手指移动飞机，自动射击。右上角暂停。");

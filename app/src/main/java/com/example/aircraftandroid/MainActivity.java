@@ -17,7 +17,10 @@ import androidx.core.view.WindowInsetsCompat;
 import edu.hitsz.application.ImageManager;
 
 public final class MainActivity extends AppCompatActivity {
+    private static final String VOLUME_PREFERENCE = "volume_percent";
+    private static final int MAX_VOLUME_PERCENT = 100;
     private FrameLayout container;
+    private AudioManager audio;
     private RecordStore records;
     private BaseGame gameView;
     private AlertDialog dialog;
@@ -29,6 +32,9 @@ public final class MainActivity extends AppCompatActivity {
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         ImageManager.initialize(getResources());
+        int legacyVolume = getPreferences(MODE_PRIVATE).getBoolean("muted", false) ? 0 : MAX_VOLUME_PERCENT;
+        int savedVolume = getPreferences(MODE_PRIVATE).getInt(VOLUME_PREFERENCE, legacyVolume);
+        audio = new AudioManager(this, savedVolume / (float) MAX_VOLUME_PERCENT);
         records = new RecordStore(this);
         selectedDifficulty = state == null ? getPreferences(MODE_PRIVATE).getInt("difficulty", 0) : state.getInt("difficulty", 0);
         container = new FrameLayout(this);
@@ -61,6 +67,8 @@ public final class MainActivity extends AppCompatActivity {
         dismissDialog();
         if (gameView != null) gameView.deactivate();
         gameView = null;
+        audio.stopMusic();
+        if (foreground) audio.resume();
         container.removeAllViews();
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
@@ -97,31 +105,59 @@ public final class MainActivity extends AppCompatActivity {
         start.setText("开始游戏"); start.setOnClickListener(v -> startGame()); menu.addView(start);
         Button board = new Button(this);
         board.setText("排行榜"); board.setOnClickListener(v -> showLeaderboard()); menu.addView(board);
+        addVolumeControl(menu);
         menu.addView(text("拖动手指移动飞机 · 自动射击\n黄色圆点是敌方子弹的命中区域\n拾取补给恢复生命、强化火力或冻结敌人\n切到后台会自动暂停", 14, 0xFFB8C9DC));
         container.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
+    }
+
+    private void addVolumeControl(LinearLayout menu) {
+        int percent = Math.round(audio.getVolume() * MAX_VOLUME_PERCENT);
+        TextView label = text("游戏音量 " + percent + "%", 16, Color.WHITE);
+        SeekBar volume = new SeekBar(this);
+        volume.setContentDescription("游戏音量");
+        volume.setMax(MAX_VOLUME_PERCENT);
+        volume.setProgress(percent);
+        volume.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar bar, int value, boolean fromUser) {
+                label.setText("游戏音量 " + value + "%");
+                if (fromUser) {
+                    audio.setVolume(value / (float) MAX_VOLUME_PERCENT);
+                    getPreferences(MODE_PRIVATE).edit().putInt(VOLUME_PREFERENCE, value).apply();
+                }
+            }
+
+            @Override public void onStartTrackingTouch(SeekBar bar) { }
+            @Override public void onStopTrackingTouch(SeekBar bar) { }
+        });
+        menu.addView(label);
+        menu.addView(volume, new LinearLayout.LayoutParams(-1, -2));
     }
 
     private void startGame() {
         dismissDialog();
         if (gameView != null) gameView.deactivate();
-        gameView = new BaseGame(this, selectedDifficulty, this::showGameOver, this::showPause);
+        gameView = new BaseGame(this, selectedDifficulty, audio.soundEffects(),
+                audio::music, this::showGameOver, this::showPause);
         container.removeAllViews();
         container.addView(gameView, new FrameLayout.LayoutParams(-1, -1));
-        if (foreground) gameView.activate();
+        if (foreground) { audio.resume(); gameView.activate(); }
+        audio.music(false);
     }
     private void showPause() {
         if (gameView == null || gameView.isOver()) return;
         gameView.pauseGame();
+        audio.pause();
         if (dialog != null && dialog.isShowing()) return;
         dialog = new AlertDialog.Builder(this).setTitle("游戏已暂停")
                 .setMessage("准备好后继续飞行。")
                 .setPositiveButton("继续", (d, w) -> {
-                    dialog = null; gameView.resumeGame();
+                    dialog = null; audio.resume(); gameView.resumeGame();
                 }).setNegativeButton("返回菜单", (d, w) -> showMenu())
                 .setCancelable(false).create();
         dialog.show();
     }
     private void showGameOver(int score) {
+        audio.stopMusic();
         EditText id = new EditText(this);
         id.setHint("数字玩家 ID");
         id.setInputType(InputType.TYPE_CLASS_NUMBER);
@@ -156,10 +192,12 @@ public final class MainActivity extends AppCompatActivity {
             gameView.activate();
             if (!gameView.isOver() && gameView.isPaused()) showPause();
         }
+        if (gameView == null || !gameView.isPaused()) audio.resume();
     }
     @Override protected void onPause() {
         foreground = false;
         if (gameView != null) gameView.deactivate();
+        audio.pause();
         super.onPause();
     }
     @Override protected void onSaveInstanceState(Bundle state) {
@@ -169,6 +207,7 @@ public final class MainActivity extends AppCompatActivity {
     @Override protected void onDestroy() {
         dismissDialog();
         if (gameView != null) gameView.deactivate();
+        audio.release();
         super.onDestroy();
     }
 }

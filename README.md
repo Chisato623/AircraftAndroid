@@ -3,8 +3,8 @@
 Android Studio 项目包含 `app`（Android）和 `desktop`（原 Java 桌面游戏）两个模块。
 执行 Gradle Sync 后，可在 Project 视图中浏览 `desktop` 引用的 `src/edu/hitsz` 源码。
 桌面模块直接使用现有源码目录，避免维护两份 Java 代码；可通过 `:desktop:run` 启动。
-Android 游戏图片存放在 `app/src/main/res/drawable`，由 `BitmapFactory.decodeResource()` 加载。
-`app/src/main/java` 为 Android 版本：SurfaceView 绘制、触摸相对移动、自动射击、三档难度、Boss、五种道具、暂停与本地排行榜。
+Android 游戏图片存放在 `app/src/main/res/drawable`，由 `BitmapFactory.decodeResource()` 加载。音频存放在 `app/src/main/assets/videos`。
+`app/src/main/java` 为 Android 版本：SurfaceView 绘制、触摸相对移动、自动射击、三档难度、Boss、五种道具、音效、暂停与本地排行榜。主菜单的音量滑块同时调节背景音乐和音效，并保存当前音量。
 `src/` 继续保留原桌面版本，两个平台的界面与资源加载各自独立。
 
 ## Android 构建与运行
@@ -18,7 +18,7 @@ Gradle Wrapper 已将依赖缓存、Gradle 分发包及自动下载的 JDK 固�
 该缓存目录已加入 `.gitignore`，不会上传 GitHub。
 
 操作：拖动手指控制飞机（相对移动，按下不会瞬移），右上角或返回键暂停。
-切入后台会暂停游戏，回到前台点击“继续”恢复；Android 回收进程或重建 Activity 时回到菜单，已保存成绩保留。
+切入后台会暂停游戏及音频，回到前台点击“继续”恢复；Android 回收进程或重建 Activity 时回到菜单，已保存成绩保留。
 成绩保存在应用私有存储中，按数字玩家 ID 保留最高分，无需存储权限。卸载应用会移除本地成绩。
 
 验证命令：`gradlew.bat :app:testDebugUnitTest :app:lintDebug :desktop:classes`。

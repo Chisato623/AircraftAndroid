@@ -3,9 +3,14 @@ package edu.hitsz.application;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 import edu.hitsz.aircraft.*;
+import edu.hitsz.basic.BombProp;
 import edu.hitsz.basic.HealthProp;
 import edu.hitsz.bullet.HeroBullet;
 import edu.hitsz.bullet.EnemyBullet;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -14,7 +19,12 @@ import static org.junit.Assert.*;
 @RunWith(AndroidJUnit4.class)
 public class GameRegressionTest {
     private int gameOverEvents;
-    private final Game.Events events = score -> gameOverEvents++;
+    private final List<String> sounds = new ArrayList<>();
+    private final Game.Events events = new Game.Events() {
+        public void sound(String name) { sounds.add(name); }
+        public void bossMusic(boolean boss) { }
+        public void gameOver(int score) { gameOverEvents++; }
+    };
     @Before public void loadImages() {
         ImageManager.initialize(InstrumentationRegistry.getInstrumentation().getTargetContext().getResources());
         gameOverEvents = 0;
@@ -32,6 +42,7 @@ public class GameRegressionTest {
         for (int i = 0; i < 40; i++) game.tick();
         assertTrue(game.getEnemies().isEmpty());
         assertEquals(10, game.getScore());
+        assertEquals(Collections.singletonList("bullet_hit"), sounds);
     }
 
     @Test public void enemyLeavingTheBottomIsRemovedWithoutScoring() {
@@ -70,8 +81,21 @@ public class GameRegressionTest {
         assertTrue(game.isOver());
         assertEquals(0, game.getHero().getHp());
         assertEquals(1, gameOverEvents);
+        assertEquals(Arrays.asList("bullet_hit", "game_over"), sounds);
     }
 
+    @Test public void bombAndOtherPickupsEmitDifferentSounds() {
+        Game game = new Game(0, events);
+        int x = game.getHero().getLocationX(), y = game.getHero().getLocationY();
+        BombProp bomb = new BombProp(x, y, 0, 0);
+        bomb.setObserver(game);
+        game.props.add(new HealthProp(x, y, 0, 0));
+        game.props.add(bomb);
+
+        game.tick();
+
+        assertEquals(Arrays.asList("get_supply", "bomb_explosion"), sounds);
+    }
     @Test public void newGameResetsHeroAndPowerupState() {
         Game oldGame = new Game(0, events);
         oldGame.getHero().setFireMode(HeroAircraft.FIRE_MODE_CIRCULAR);
