@@ -1,0 +1,174 @@
+package com.example.aircraftandroid;
+
+import android.os.Bundle;
+import android.graphics.Color;
+import android.view.Gravity;
+import android.view.View;
+import android.view.WindowManager;
+import android.widget.*;
+import android.text.InputType;
+import androidx.activity.OnBackPressedCallback;
+import androidx.appcompat.app.AlertDialog;
+import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
+import edu.hitsz.application.ImageManager;
+
+public final class MainActivity extends AppCompatActivity {
+    private FrameLayout container;
+    private RecordStore records;
+    private BaseGame gameView;
+    private AlertDialog dialog;
+    private boolean foreground;
+    private int selectedDifficulty;
+
+    @Override protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        ImageManager.initialize(getResources());
+        records = new RecordStore(this);
+        selectedDifficulty = state == null ? getPreferences(MODE_PRIVATE).getInt("difficulty", 0) : state.getInt("difficulty", 0);
+        container = new FrameLayout(this);
+        container.setBackgroundColor(0xFF071019);
+        ViewCompat.setOnApplyWindowInsetsListener(container, (view, insets) -> {
+            Insets bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
+            view.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+            return insets;
+        });
+        setContentView(container);
+        ViewCompat.requestApplyInsets(container);
+        showMenu();
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override public void handleOnBackPressed() {
+                if (gameView != null && !gameView.isOver()) showPause();
+                else if (gameView != null) showMenu();
+                else finish();
+            }
+        });
+    }
+
+    private int dp(int value) { return Math.round(value * getResources().getDisplayMetrics().density); }
+    private TextView text(String value, int size, int color) {
+        TextView text = new TextView(this);
+        text.setText(value); text.setTextSize(size); text.setTextColor(color);
+        text.setGravity(Gravity.CENTER); text.setPadding(0, dp(8), 0, dp(8));
+        return text;
+    }
+    private void showMenu() {
+        dismissDialog();
+        if (gameView != null) gameView.deactivate();
+        gameView = null;
+        container.removeAllViews();
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        LinearLayout menu = new LinearLayout(this);
+        menu.setOrientation(LinearLayout.VERTICAL);
+        menu.setGravity(Gravity.CENTER);
+        menu.setPadding(dp(28), dp(16), dp(28), dp(16));
+        scroll.addView(menu, new ScrollView.LayoutParams(-1, -1));
+        menu.addView(text("AIRCRAFT", 34, Color.WHITE));
+        menu.addView(text("飞机大战", 24, 0xFF80D8FF));
+        ImageView hero = new ImageView(this);
+        hero.setImageBitmap(ImageManager.HERO_IMAGE);
+        hero.setContentDescription("英雄飞机");
+        hero.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        menu.addView(hero, new LinearLayout.LayoutParams(-1, dp(100)));
+        RadioGroup levels = new RadioGroup(this);
+        levels.setOrientation(RadioGroup.HORIZONTAL);
+        levels.setGravity(Gravity.CENTER);
+        String[] names = {"简单", "普通", "困难"};
+        for (int i = 0; i < names.length; i++) {
+            RadioButton button = new RadioButton(this);
+            button.setId(View.generateViewId());
+            button.setText(names[i]); button.setTextColor(Color.WHITE);
+            final int level = i;
+            levels.addView(button);
+            button.setChecked(i == selectedDifficulty);
+            button.setOnClickListener(v -> {
+                selectedDifficulty = level;
+                getPreferences(MODE_PRIVATE).edit().putInt("difficulty", level).apply();
+            });
+        }
+        menu.addView(levels);
+        Button start = new Button(this);
+        start.setText("开始游戏"); start.setOnClickListener(v -> startGame()); menu.addView(start);
+        Button board = new Button(this);
+        board.setText("排行榜"); board.setOnClickListener(v -> showLeaderboard()); menu.addView(board);
+        menu.addView(text("拖动手指移动飞机 · 自动射击\n黄色圆点是敌方子弹的命中区域\n拾取补给恢复生命、强化火力或冻结敌人\n切到后台会自动暂停", 14, 0xFFB8C9DC));
+        container.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
+    }
+
+    private void startGame() {
+        dismissDialog();
+        if (gameView != null) gameView.deactivate();
+        gameView = new BaseGame(this, selectedDifficulty, this::showGameOver, this::showPause);
+        container.removeAllViews();
+        container.addView(gameView, new FrameLayout.LayoutParams(-1, -1));
+        if (foreground) gameView.activate();
+    }
+    private void showPause() {
+        if (gameView == null || gameView.isOver()) return;
+        gameView.pauseGame();
+        if (dialog != null && dialog.isShowing()) return;
+        dialog = new AlertDialog.Builder(this).setTitle("游戏已暂停")
+                .setMessage("准备好后继续飞行。")
+                .setPositiveButton("继续", (d, w) -> {
+                    dialog = null; gameView.resumeGame();
+                }).setNegativeButton("返回菜单", (d, w) -> showMenu())
+                .setCancelable(false).create();
+        dialog.show();
+    }
+    private void showGameOver(int score) {
+        EditText id = new EditText(this);
+        id.setHint("数字玩家 ID");
+        id.setInputType(InputType.TYPE_CLASS_NUMBER);
+        String lastId = getPreferences(MODE_PRIVATE).getString("player_id", "");
+        id.setText(lastId); id.setSelectAllOnFocus(true);
+        dialog = new AlertDialog.Builder(this).setTitle("游戏结束 · 得分 " + score)
+                .setMessage("输入玩家 ID 保存成绩，同一 ID 保留最高分。")
+                .setView(id).setPositiveButton("保存成绩", null)
+                .setNeutralButton("再来一次", (d, w) -> startGame())
+                .setNegativeButton("返回菜单", (d, w) -> showMenu()).setCancelable(false).create();
+        dialog.setOnShowListener(d -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            try {
+                int playerId = Integer.parseInt(id.getText().toString().trim());
+                if (playerId < 0) throw new NumberFormatException();
+                records.save(playerId, score);
+                getPreferences(MODE_PRIVATE).edit().putString("player_id", String.valueOf(playerId)).apply();
+                showMenu(); showLeaderboard();
+            } catch (NumberFormatException e) { id.setError("请输入 0 至 2147483647 的数字 ID"); }
+        }));
+        dialog.show();
+    }
+    private void showLeaderboard() {
+        dismissDialog();
+        dialog = new AlertDialog.Builder(this).setTitle("排行榜 · 前十名")
+                .setMessage(records.topTen()).setPositiveButton("关闭", (d, w) -> dialog = null).create();
+        dialog.show();
+    }
+    private void dismissDialog() { if (dialog != null) { dialog.dismiss(); dialog = null; } }
+    @Override protected void onResume() {
+        super.onResume(); foreground = true;
+        if (gameView != null) {
+            gameView.activate();
+            if (!gameView.isOver() && gameView.isPaused()) showPause();
+        }
+    }
+    @Override protected void onPause() {
+        foreground = false;
+        if (gameView != null) gameView.deactivate();
+        super.onPause();
+    }
+    @Override protected void onSaveInstanceState(Bundle state) {
+        state.putInt("difficulty", selectedDifficulty);
+        super.onSaveInstanceState(state);
+    }
+    @Override protected void onDestroy() {
+        dismissDialog();
+        if (gameView != null) gameView.deactivate();
+        super.onDestroy();
+    }
+}

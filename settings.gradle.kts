@@ -24,3 +24,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "AircraftAndroid"
 include(":app")
+include(":desktop")

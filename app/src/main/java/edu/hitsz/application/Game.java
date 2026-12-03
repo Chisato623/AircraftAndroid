@@ -1,0 +1,175 @@
+package edu.hitsz.application;
+
+import edu.hitsz.aircraft.*;
+import edu.hitsz.basic.*;
+import edu.hitsz.bullet.BaseBullet;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
+/** Fixed-step game model. Callers serialize simulation, input and rendering. */
+public final class Game implements PropEffectObserver {
+    public static final int TICK_MS = 40;
+    public interface Events {
+        void gameOver(int score);
+    }
+
+    public double enemySpawnCycle = 20;
+    public double shootCycle = 20;
+    public int enemyShootCycle = 17;
+    public double enemySpeedFactor = 1;
+    public double enemyHpFactor = 1;
+    final List<AbstractAircraft> enemies = new ArrayList<>();
+    final List<BaseBullet> heroBullets = new ArrayList<>();
+    final List<BaseBullet> enemyBullets = new ArrayList<>();
+    final List<AbstractProp> props = new ArrayList<>();
+    private final HeroAircraft hero;
+    private final AbstractDifficulty difficulty;
+    private final Events events;
+    private int spawnCounter, shootCounter, enemyShootCounter, freezeCounter;
+    private int score, nextBossScore = 500, backgroundTop;
+    private boolean over;
+
+    public Game(int level, Events events) {
+        this.events = events;
+        hero = HeroAircraft.newGame();
+        difficulty = AbstractDifficulty.createDifficulty(level);
+        difficulty.reset();
+    }
+
+    public void tick() {
+        if (over) return;
+        difficulty.updateDifficulty(this);
+        if (++spawnCounter >= enemySpawnCycle) {
+            spawnCounter = 0;
+            if (enemies.size() < 5) {
+                AbstractAircraft enemy = EnemyFactory.createRandomEnemy();
+                enemy.scaleHp(enemyHpFactor);
+                enemy.scaleSpeed(enemySpeedFactor);
+                enemies.add(enemy);
+            }
+        }
+        if (difficulty.canSpawnBoss() && score >= nextBossScore && !hasBoss()) {
+            enemies.add(EnemyFactory.createBoss(difficulty.getBossHp()));
+            difficulty.onBossSpawned();
+            nextBossScore += AbstractDifficulty.BOSS_SCORE_THRESHOLD;
+        }
+        hero.decreaseFireModeCounter();
+        if (++shootCounter >= shootCycle) {
+            shootCounter = 0;
+            heroBullets.addAll(hero.shoot());
+        }
+        if (++enemyShootCounter >= enemyShootCycle) {
+            enemyShootCounter = 0;
+            for (AbstractAircraft enemy : enemies) {
+                if (!enemy.notValid()) enemyBullets.addAll(enemy.shoot());
+            }
+        }
+        for (BaseBullet bullet : heroBullets) bullet.forward();
+        if (freezeCounter > 0) freezeCounter--;
+        else for (BaseBullet bullet : enemyBullets) bullet.forward();
+        for (AbstractAircraft enemy : enemies) enemy.forward();
+        for (AbstractProp prop : props) prop.forward();
+        collisions();
+        enemies.removeIf(AbstractFlyingObject::notValid);
+        heroBullets.removeIf(AbstractFlyingObject::notValid);
+        enemyBullets.removeIf(AbstractFlyingObject::notValid);
+        props.removeIf(AbstractFlyingObject::notValid);
+        backgroundTop = (backgroundTop + 1) % Main.WINDOW_HEIGHT;
+        if (hero.getHp() <= 0) {
+            over = true;
+            events.gameOver(score);
+        }
+    }
+
+    private boolean hasBoss() {
+        for (AbstractAircraft enemy : enemies) {
+            if (enemy instanceof BossEnemy && !enemy.notValid()) return true;
+        }
+        return false;
+    }
+
+    // Package visibility permits regression checks without exposing mutable lists to the UI.
+    void collisions() {
+        for (BaseBullet bullet : enemyBullets) {
+            if (bullet.notValid()) continue;
+            int dx = bullet.getLocationX() - hero.getLocationX();
+            int dy = bullet.getLocationY() - hero.getLocationY();
+            if (dx * dx + dy * dy <= 25) {
+                hero.decreaseHp(bullet.getPower());
+                bullet.vanish();
+            }
+        }
+        for (BaseBullet bullet : heroBullets) {
+            if (bullet.notValid()) continue;
+            for (AbstractAircraft enemy : enemies) {
+                if (enemy.notValid() || !enemy.crash(bullet)) continue;
+                enemy.decreaseHp(bullet.getPower());
+                bullet.vanish();
+                if (enemy.notValid()) destroyed(enemy);
+                break;
+            }
+        }
+        // Aircraft collision does not depend on whether the hero has fired a bullet.
+        for (AbstractAircraft enemy : enemies) {
+            if (!enemy.notValid() && enemy.crash(hero)) {
+                enemy.vanish();
+                hero.decreaseHp(hero.getHp());
+            }
+        }
+        if (hero.getHp() <= 0) return;
+        for (AbstractProp prop : props) {
+            if (prop.notValid() || !hero.crash(prop)) continue;
+            if (prop instanceof FireProp) hero.setFireMode(HeroAircraft.FIRE_MODE_SCATTER);
+            else if (prop instanceof SuperFireProp) hero.setFireMode(HeroAircraft.FIRE_MODE_CIRCULAR);
+            else if (prop instanceof HealthProp) hero.increaseHp(100);
+            prop.effect();
+            prop.vanish();
+        }
+    }
+
+    private void destroyed(AbstractAircraft enemy) {
+        score += enemy.getDestroyScore();
+        int drops = enemy instanceof BossEnemy ? 3 : (score % 50 == 0 ? 1 : 0);
+        for (int i = 0; i < drops; i++) {
+            AbstractProp prop = PropFactory.createRandomProp();
+            prop.setObserver(this);
+            props.add(prop);
+        }
+    }
+
+    @Override public void onBombCollected() {
+        for (BaseBullet bullet : enemyBullets) bullet.vanish();
+        for (AbstractAircraft enemy : enemies) {
+            if (enemy.notValid() || enemy instanceof BossEnemy) continue;
+            if (enemy instanceof EliteEnemyPro) enemy.decreaseHp(100);
+            else enemy.vanish();
+        }
+    }
+
+    @Override public void onFrozenCollected() {
+        freezeCounter = 125;
+        for (AbstractAircraft enemy : enemies) {
+            if (enemy.notValid() || enemy instanceof BossEnemy) continue;
+            if (enemy instanceof MobEnemy) enemy.setPermanentlyFrozen(true);
+            else if (enemy instanceof EliteEnemyPro) enemy.setSlow(125, 0.5);
+            else if (enemy instanceof EliteEnemyPlus) enemy.setFrozenDuration(75);
+            else enemy.setFrozenDuration(100);
+        }
+    }
+
+    public void moveHero(float x, float y) {
+        if (over) return;
+        float halfWidth = hero.getWidth() / 2f, halfHeight = hero.getHeight() / 2f;
+        hero.setLocation(Math.max(halfWidth, Math.min(Main.WINDOW_WIDTH - halfWidth, x)),
+                Math.max(halfHeight, Math.min(Main.WINDOW_HEIGHT - halfHeight, y)));
+    }
+    public HeroAircraft getHero() { return hero; }
+    public int getScore() { return score; }
+    public int getBackgroundTop() { return backgroundTop; }
+    public boolean isOver() { return over; }
+    public List<AbstractAircraft> getEnemies() { return Collections.unmodifiableList(enemies); }
+    public List<BaseBullet> getHeroBullets() { return Collections.unmodifiableList(heroBullets); }
+    public List<BaseBullet> getEnemyBullets() { return Collections.unmodifiableList(enemyBullets); }
+    public List<AbstractProp> getProps() { return Collections.unmodifiableList(props); }
+}

@@ -1,0 +1,103 @@
+package edu.hitsz.application;
+
+import androidx.test.ext.junit.runners.AndroidJUnit4;
+import androidx.test.platform.app.InstrumentationRegistry;
+import edu.hitsz.aircraft.*;
+import edu.hitsz.basic.HealthProp;
+import edu.hitsz.bullet.HeroBullet;
+import edu.hitsz.bullet.EnemyBullet;
+import org.junit.Before;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import static org.junit.Assert.*;
+
+@RunWith(AndroidJUnit4.class)
+public class GameRegressionTest {
+    private int gameOverEvents;
+    private final Game.Events events = score -> gameOverEvents++;
+    @Before public void loadImages() {
+        ImageManager.initialize(InstrumentationRegistry.getInstrumentation().getTargetContext().getResources());
+        gameOverEvents = 0;
+    }
+    @Test public void automaticFireDestroysEnemyAndScoresOnce() {
+        Game game = new Game(0, events);
+        game.enemySpawnCycle = Double.POSITIVE_INFINITY;
+        HeroAircraft hero = game.getHero();
+        game.enemies.add(new MobEnemy(hero.getLocationX(), hero.getLocationY() - 150, 0, 0, 30));
+
+        for (int i = 0; i < 20; i++) game.tick();
+        assertFalse(game.heroBullets.isEmpty());
+        assertEquals(0, game.getScore());
+
+        for (int i = 0; i < 40; i++) game.tick();
+        assertTrue(game.getEnemies().isEmpty());
+        assertEquals(10, game.getScore());
+    }
+
+    @Test public void enemyLeavingTheBottomIsRemovedWithoutScoring() {
+        Game game = new Game(0, events);
+        game.enemies.add(new MobEnemy(100, Main.WINDOW_HEIGHT - 2, 0, 1, 30));
+
+        game.tick();
+        assertEquals(1, game.getEnemies().size());
+
+        game.tick();
+        assertTrue(game.getEnemies().isEmpty());
+        assertEquals(0, game.getScore());
+    }
+
+    @Test public void aircraftCollisionWorksWithoutHeroBullets() {
+        Game game = new Game(0, events);
+        game.enemies.add(new MobEnemy(game.getHero().getLocationX(), game.getHero().getLocationY(), 0, 0, 30));
+        game.collisions();
+        assertEquals(0, game.getHero().getHp());
+    }
+    @Test public void oneBulletOnlyDamagesOneOfTwoOverlappingEnemies() {
+        Game game = new Game(0, events);
+        game.enemies.add(new EliteEnemy(200, 100, 0, 0, 60));
+        game.enemies.add(new EliteEnemy(200, 100, 0, 0, 60));
+        game.heroBullets.add(new HeroBullet(200, 100, 0, 0, 30));
+        game.collisions();
+        assertEquals(30, game.enemies.get(0).getHp());
+        assertEquals(60, game.enemies.get(1).getHp());
+    }
+    @Test public void deadHeroCannotBeRevivedBySameFrameHealthPickup() {
+        Game game = new Game(0, events);
+        int x = game.getHero().getLocationX(), y = game.getHero().getLocationY();
+        game.enemyBullets.add(new EnemyBullet(x, y, 0, 0, 100));
+        game.props.add(new HealthProp(x, y, 0, 0));
+        game.tick(); game.tick();
+        assertTrue(game.isOver());
+        assertEquals(0, game.getHero().getHp());
+        assertEquals(1, gameOverEvents);
+    }
+
+    @Test public void newGameResetsHeroAndPowerupState() {
+        Game oldGame = new Game(0, events);
+        oldGame.getHero().setFireMode(HeroAircraft.FIRE_MODE_CIRCULAR);
+        oldGame.getHero().decreaseHp(100);
+        Game fresh = new Game(1, events);
+        assertEquals(100, fresh.getHero().getHp());
+        assertFalse(fresh.getHero().notValid());
+        assertEquals(HeroAircraft.FIRE_MODE_NORMAL, fresh.getHero().getFireMode());
+        assertTrue(fresh.getEnemies().isEmpty());
+        assertEquals(0, fresh.getScore());
+    }
+    @Test public void bombExemptsBossAndDamagesProWithoutAwardingScore() {
+        Game game = new Game(2, events);
+        game.enemies.add(new MobEnemy(100, 100, 0, 0, 30));
+        game.enemies.add(new EliteEnemyPro(200, 100, 0, 4, 120));
+        game.enemies.add(new BossEnemy(250, 100, 2, 0, 500));
+        game.onBombCollected();
+        assertTrue(game.enemies.get(0).notValid());
+        assertEquals(20, game.enemies.get(1).getHp());
+        assertEquals(500, game.enemies.get(2).getHp());
+        assertEquals(0, game.getScore());
+    }
+    @Test public void touchMovementClampsWholeHeroInsidePlayfield() {
+        Game game = new Game(0, events);
+        game.moveHero(-10000, 10000);
+        assertTrue(game.getHero().getLocationX() >= game.getHero().getWidth() / 2);
+        assertTrue(game.getHero().getLocationY() <= Main.WINDOW_HEIGHT - game.getHero().getHeight() / 2);
+    }
+}

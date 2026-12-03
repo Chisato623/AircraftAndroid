@@ -89,6 +89,10 @@ APP_BASE_NAME=${0##*/}
 APP_HOME=$( cd -P "${APP_HOME:-./}" > /dev/null && printf '%s\n' "$PWD" ) || exit
 
 # Use the maximum available, or set MAX_FD != -1 to use that value.
+# Keep this project's dependency cache next to the project, on the same drive.
+GRADLE_USER_HOME="$APP_HOME/.gradle-user-home"
+export GRADLE_USER_HOME
+
 MAX_FD=maximum
 
 warn () {
