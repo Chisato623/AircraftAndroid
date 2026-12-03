@@ -3,6 +3,7 @@ package edu.hitsz.application;
 import edu.hitsz.aircraft.*;
 import edu.hitsz.basic.*;
 import edu.hitsz.bullet.BaseBullet;
+import edu.hitsz.strategy.HeroTwinWingShootStrategy;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -14,6 +15,7 @@ public final class Game implements PropEffectObserver {
         void sound(String name);
         void bossMusic(boolean boss);
         void gameOver(int score);
+        default void hexChoiceReady() { }
     }
 
     public double enemySpawnCycle = 20;
@@ -28,41 +30,41 @@ public final class Game implements PropEffectObserver {
     private final HeroAircraft hero;
     private final AbstractDifficulty difficulty;
     private final Events events;
+    private final HexRun hexRun;
     private int spawnCounter, shootCounter, enemyShootCounter, freezeCounter;
     private int score, nextBossScore = 500, backgroundTop;
     private boolean over;
 
     public Game(int level, Events events) {
+        this(level, events, false);
+    }
+
+    public Game(int level, Events events, boolean hexMode) {
         this.events = events;
+        hexRun = hexMode ? new HexRun(level) : null;
         hero = HeroAircraft.newGame();
         difficulty = AbstractDifficulty.createDifficulty(level);
         difficulty.reset();
     }
 
     public void tick() {
-        if (over) return;
-        difficulty.updateDifficulty(this);
-        if (++spawnCounter >= enemySpawnCycle) {
-            spawnCounter = 0;
-            if (enemies.size() < 5) {
-                AbstractAircraft enemy = EnemyFactory.createRandomEnemy();
-                enemy.scaleHp(enemyHpFactor);
-                enemy.scaleSpeed(enemySpeedFactor);
-                enemies.add(enemy);
+        if (over || isChoosingHex()) return;
+        if (hexRun == null) {
+            updateClassicEnemies();
+        } else {
+            if (++spawnCounter >= hexRun.plan().spawnInterval) {
+                spawnCounter = 0;
+                if (enemies.size() < 5) enemies.add(hexRun.plan().createEnemy(hexRun.nextEnemyIndex()));
             }
-        }
-        if (difficulty.canSpawnBoss() && score >= nextBossScore && !hasBoss()) {
-            enemies.add(EnemyFactory.createBoss(difficulty.getBossHp()));
-            difficulty.onBossSpawned();
-            nextBossScore += AbstractDifficulty.BOSS_SCORE_THRESHOLD;
-            events.bossMusic(true);
+            hexRun.tickShield();
         }
         hero.decreaseFireModeCounter();
-        if (++shootCounter >= shootCycle) {
+        double shotInterval = hexRun != null && hexRun.has(HexUpgrade.RAPID_FIRE) ? shootCycle * 0.75 : shootCycle;
+        if (++shootCounter >= shotInterval) {
             shootCounter = 0;
             heroBullets.addAll(hero.shoot());
         }
-        if (++enemyShootCounter >= enemyShootCycle) {
+        if (++enemyShootCounter >= (hexRun == null ? enemyShootCycle : hexRun.enemyShootInterval())) {
             enemyShootCounter = 0;
             for (AbstractAircraft enemy : enemies) {
                 if (!enemy.notValid()) enemyBullets.addAll(enemy.shoot());
@@ -83,6 +85,37 @@ public final class Game implements PropEffectObserver {
             over = true;
             events.sound("game_over");
             events.gameOver(score);
+        } else if (hexRun != null && hexRun.finishTick()) {
+            enemies.clear();
+            heroBullets.clear();
+            enemyBullets.clear();
+            props.clear();
+            spawnCounter = shootCounter = enemyShootCounter = freezeCounter = 0;
+            if (hexRun.isCleared()) {
+                over = true;
+                events.gameOver(score);
+            } else if (hexRun.isChoosing()) {
+                events.hexChoiceReady();
+            }
+        }
+    }
+
+    private void updateClassicEnemies() {
+        difficulty.updateDifficulty(this);
+        if (++spawnCounter >= enemySpawnCycle) {
+            spawnCounter = 0;
+            if (enemies.size() < 5) {
+                AbstractAircraft enemy = EnemyFactory.createRandomEnemy();
+                enemy.scaleHp(enemyHpFactor);
+                enemy.scaleSpeed(enemySpeedFactor);
+                enemies.add(enemy);
+            }
+        }
+        if (difficulty.canSpawnBoss() && score >= nextBossScore && !hasBoss()) {
+            enemies.add(EnemyFactory.createBoss(difficulty.getBossHp()));
+            difficulty.onBossSpawned();
+            nextBossScore += AbstractDifficulty.BOSS_SCORE_THRESHOLD;
+            events.bossMusic(true);
         }
     }
 
@@ -101,7 +134,10 @@ public final class Game implements PropEffectObserver {
             int dy = bullet.getLocationY() - hero.getLocationY();
             if (dx * dx + dy * dy <= 25) {
                 events.sound("bullet_hit");
-                hero.decreaseHp(bullet.getPower());
+                if (hexRun == null || !hexRun.blockEnemyBullet()) {
+                    double factor = hexRun == null ? 1.0 : hexRun.damageFactor();
+                    hero.decreaseHp((int) Math.round(bullet.getPower() * factor));
+                }
                 bullet.vanish();
             }
         }
@@ -168,7 +204,7 @@ public final class Game implements PropEffectObserver {
     }
 
     public void moveHero(float x, float y) {
-        if (over) return;
+        if (over || isChoosingHex()) return;
         float halfWidth = hero.getWidth() / 2f, halfHeight = hero.getHeight() / 2f;
         hero.setLocation(Math.max(halfWidth, Math.min(Main.WINDOW_WIDTH - halfWidth, x)),
                 Math.max(halfHeight, Math.min(Main.WINDOW_HEIGHT - halfHeight, y)));
@@ -177,6 +213,18 @@ public final class Game implements PropEffectObserver {
     public int getScore() { return score; }
     public int getBackgroundTop() { return backgroundTop; }
     public boolean isOver() { return over; }
+    public boolean isChoosingHex() { return hexRun != null && hexRun.isChoosing(); }
+    public boolean isHexRunCleared() { return hexRun != null && hexRun.isCleared(); }
+    public List<HexUpgrade> getHexChoices() { return hexRun == null ? Collections.emptyList() : hexRun.choices(); }
+    public boolean chooseHex(HexUpgrade upgrade) {
+        if (hexRun == null || !hexRun.choose(upgrade)) return false;
+        if (upgrade == HexUpgrade.TWIN_WING) hero.setBaseShootStrategy(new HeroTwinWingShootStrategy());
+        return true;
+    }
+    public int getWaveNumber() { return hexRun == null ? 0 : hexRun.waveNumber(); }
+    public int getWaveSecondsLeft() { return hexRun == null ? 0 : hexRun.secondsLeft(); }
+    public boolean hasShield() { return hexRun != null && hexRun.shieldSelected(); }
+    public boolean isShieldReady() { return hexRun != null && hexRun.shieldReady(); }
     public List<AbstractAircraft> getEnemies() { return Collections.unmodifiableList(enemies); }
     public List<BaseBullet> getHeroBullets() { return Collections.unmodifiableList(heroBullets); }
     public List<BaseBullet> getEnemyBullets() { return Collections.unmodifiableList(enemyBullets); }

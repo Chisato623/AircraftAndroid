@@ -16,7 +16,7 @@ public class AndroidPortTest {
     @Test public void menuStartsGameAndBackgroundRequiresExplicitResume() {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             scenario.onActivity(activity -> {
-                View start = findText(activity.getWindow().getDecorView(), "开始游戏");
+                View start = findText(activity.getWindow().getDecorView(), "经典模式");
                 assertNotNull(start);
                 assertTrue(start.performClick());
             });

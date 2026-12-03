@@ -5,6 +5,7 @@ import edu.hitsz.application.Main;
 import edu.hitsz.strategy.HeroNormalShootStrategy;
 import edu.hitsz.strategy.HeroScatterShootStrategy;
 import edu.hitsz.strategy.HeroCircularShootStrategy;
+import edu.hitsz.strategy.ShootStrategy;
 
 /**
  * 英雄飞机，游戏玩家操控
@@ -15,7 +16,7 @@ public class HeroAircraft extends AbstractAircraft {
     private HeroAircraft() {
     super( Main.WINDOW_WIDTH / 2,
             Main.WINDOW_HEIGHT - ImageManager.HERO_IMAGE.getHeight(),0,0,100);
-    this.shootStrategy = new HeroNormalShootStrategy();
+    this.shootStrategy = baseShootStrategy;
     }
     public static HeroAircraft newGame() {
         heroAircraft = new HeroAircraft();
@@ -38,6 +39,7 @@ public class HeroAircraft extends AbstractAircraft {
     public static final int FIRE_MODE_CIRCULAR = 2;
 
     private int fireMode = FIRE_MODE_NORMAL;
+    private ShootStrategy baseShootStrategy = new HeroNormalShootStrategy();
     //火力模式持续时间（tick），10秒 = 10000ms / 40ms = 250 tick
     private int fireModeCounter = 0;
 
@@ -53,13 +55,18 @@ public class HeroAircraft extends AbstractAircraft {
                 this.shootStrategy = new HeroCircularShootStrategy();
                 break;
             default:
-                this.shootStrategy = new HeroNormalShootStrategy();
+                this.shootStrategy = baseShootStrategy;
                 break;
         }
     }
 
     public int getFireMode() {
         return fireMode;
+    }
+
+    public void setBaseShootStrategy(ShootStrategy strategy) {
+        baseShootStrategy = strategy;
+        if (fireMode == FIRE_MODE_NORMAL) shootStrategy = strategy;
     }
 
     /**
@@ -70,7 +77,7 @@ public class HeroAircraft extends AbstractAircraft {
             fireModeCounter--;
             if (fireModeCounter <= 0) {
                 fireMode = FIRE_MODE_NORMAL;
-                this.shootStrategy = new HeroNormalShootStrategy();
+                this.shootStrategy = baseShootStrategy;
             }
         }
     }

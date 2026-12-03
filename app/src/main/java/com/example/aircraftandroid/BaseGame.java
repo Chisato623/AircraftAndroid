@@ -12,10 +12,12 @@ import android.view.SurfaceHolder;
 import android.view.SurfaceView;
 import edu.hitsz.aircraft.*;
 import edu.hitsz.application.Game;
+import edu.hitsz.application.HexUpgrade;
 import edu.hitsz.application.ImageManager;
 import edu.hitsz.application.Main;
 import edu.hitsz.basic.AbstractFlyingObject;
 import edu.hitsz.music.MySoundPool;
+import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.IntConsumer;
 
@@ -32,15 +34,16 @@ final class BaseGame extends SurfaceView implements SurfaceHolder.Callback, Runn
     private boolean foreground, paused, surfaceReady, redraw;
     private Thread renderThread;
 
-    BaseGame(Context context, int difficulty, MySoundPool sounds, Consumer<Boolean> bossMusic,
-             IntConsumer gameOver, Runnable pauseRequested) {
+    BaseGame(Context context, int difficulty, boolean hexMode, MySoundPool sounds, Consumer<Boolean> bossMusic,
+             IntConsumer gameOver, Runnable pauseRequested, Runnable hexChoiceReady) {
         super(context);
         this.pauseRequested = pauseRequested;
         game = new Game(difficulty, new Game.Events() {
             @Override public void sound(String name) { onUi(() -> sounds.play(name)); }
             @Override public void bossMusic(boolean boss) { onUi(() -> bossMusic.accept(boss)); }
             @Override public void gameOver(int score) { onUi(() -> gameOver.accept(score)); }
-        });
+            @Override public void hexChoiceReady() { onUi(hexChoiceReady); }
+        }, hexMode);
         background = difficulty == 0 ? ImageManager.BACKGROUND_IMAGE
                 : difficulty == 1 ? ImageManager.BACKGROUND_IMAGE_3 : ImageManager.BACKGROUND_IMAGE_5;
         setContentDescription("飞机大战：拖动手指移动飞机，自动射击。右上角暂停。");
@@ -61,6 +64,24 @@ final class BaseGame extends SurfaceView implements SurfaceHolder.Callback, Runn
 
     boolean isPaused() {
         synchronized (stateLock) { return paused; }
+    }
+
+    List<HexUpgrade> hexChoices() {
+        synchronized (stateLock) { return game.getHexChoices(); }
+    }
+
+    boolean chooseHex(HexUpgrade upgrade) {
+        synchronized (stateLock) {
+            if (!game.chooseHex(upgrade)) return false;
+            pointerId = -1;
+            paused = false;
+            requestFrame();
+            return true;
+        }
+    }
+
+    boolean isHexRunCleared() {
+        synchronized (stateLock) { return game.isHexRunCleared(); }
     }
 
     void activate() {
@@ -142,7 +163,7 @@ final class BaseGame extends SurfaceView implements SurfaceHolder.Callback, Runn
             while (true) {
                 synchronized (stateLock) {
                     if (!surfaceReady) return;
-                    boolean playing = foreground && !paused && !game.isOver();
+                    boolean playing = foreground && !paused && !game.isOver() && !game.isChoosingHex();
                     long now = SystemClock.uptimeMillis();
                     if (!playing) nextTick = now + Game.TICK_MS;
                     if (playing && now >= nextTick) {
@@ -190,6 +211,10 @@ final class BaseGame extends SurfaceView implements SurfaceHolder.Callback, Runn
         Bitmap heroImage = hero.getFireMode() == HeroAircraft.FIRE_MODE_SCATTER ? ImageManager.HERO_FIRE_IMAGE
                 : hero.getFireMode() == HeroAircraft.FIRE_MODE_CIRCULAR ? ImageManager.HERO_SUPER_FIRE_IMAGE : ImageManager.HERO_IMAGE;
         drawObject(canvas, hero, heroImage);
+        if (game.isShieldReady()) {
+            paint.setColor(0x8846CEF4);
+            canvas.drawCircle(hero.getLocationX(), hero.getLocationY(), 28, paint);
+        }
         paint.setColor(Color.YELLOW);
         canvas.drawCircle(hero.getLocationX(), hero.getLocationY(), 5, paint);
         paint.setColor(0xCC0B1423);
@@ -201,9 +226,13 @@ final class BaseGame extends SurfaceView implements SurfaceHolder.Callback, Runn
         paint.setFakeBoldText(false);
         paint.setTextSize(16);
         canvas.drawText("生命 " + hero.getHp() + " / 100", 14, 47, paint);
+        if (game.getWaveNumber() > 0) {
+            canvas.drawText("第 " + game.getWaveNumber() + " / 3 波 · " + game.getWaveSecondsLeft() + " 秒", 170, 25, paint);
+            if (game.hasShield()) canvas.drawText(game.isShieldReady() ? "护盾就绪" : "护盾充能中", 170, 47, paint);
+        }
         paint.setTextSize(20);
         canvas.drawText("暂停", 445, 35, paint);
-        if (paused && !game.isOver()) {
+        if ((paused || game.isChoosingHex()) && !game.isOver()) {
             paint.setColor(0x88000000);
             canvas.drawRect(0, 57, 512, 768, paint);
         }
@@ -231,6 +260,7 @@ final class BaseGame extends SurfaceView implements SurfaceHolder.Callback, Runn
     }
 
     private boolean handleTouch(MotionEvent event) {
+        if (game.isChoosingHex()) return true;
         if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
             float x = (event.getX() - offsetX) / scale, y = (event.getY() - offsetY) / scale;
             if (x < 0 || x > 512 || y < 0 || y > 768) return false;

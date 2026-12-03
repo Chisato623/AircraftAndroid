@@ -17,7 +17,9 @@ import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
+import edu.hitsz.application.HexUpgrade;
 import edu.hitsz.application.ImageManager;
+import java.util.List;
 
 public final class MainActivity extends AppCompatActivity {
     private static final String VOLUME_PREFERENCE = "volume_percent";
@@ -103,7 +105,9 @@ public final class MainActivity extends AppCompatActivity {
         }
         menu.addView(levels);
         Button start = new Button(this);
-        start.setText("开始游戏"); start.setOnClickListener(v -> startGame()); menu.addView(start);
+        start.setText("经典模式"); start.setOnClickListener(v -> startGame(false)); menu.addView(start);
+        Button hex = new Button(this);
+        hex.setText("海克斯模式"); hex.setOnClickListener(v -> startGame(true)); menu.addView(hex);
         Button board = new Button(this);
         board.setText("排行榜"); board.setOnClickListener(v -> showLeaderboard()); menu.addView(board);
         addVolumeControl(menu);
@@ -134,11 +138,11 @@ public final class MainActivity extends AppCompatActivity {
         menu.addView(volume, new LinearLayout.LayoutParams(-1, -2));
     }
 
-    private void startGame() {
+    private void startGame(boolean hexMode) {
         dismissDialog();
         if (gameView != null) gameView.deactivate();
-        gameView = new BaseGame(this, selectedDifficulty, audio.soundEffects(),
-                audio::music, this::showGameOver, this::showPause);
+        gameView = new BaseGame(this, selectedDifficulty, hexMode, audio.soundEffects(),
+                audio::music, score -> showGameOver(score, hexMode), this::showPause, this::showHexChoice);
         container.removeAllViews();
         container.addView(gameView, new FrameLayout.LayoutParams(-1, -1));
         if (foreground) { audio.resume(); gameView.activate(); }
@@ -146,6 +150,10 @@ public final class MainActivity extends AppCompatActivity {
     }
     private void showPause() {
         if (gameView == null || gameView.isOver()) return;
+        if (!gameView.hexChoices().isEmpty()) {
+            showHexChoice();
+            return;
+        }
         gameView.pauseGame();
         audio.pause();
         if (dialog != null && dialog.isShowing()) return;
@@ -157,8 +165,40 @@ public final class MainActivity extends AppCompatActivity {
                 .setCancelable(false).create();
         dialog.show();
     }
-    private void showGameOver(int score) {
+    private void showHexChoice() {
+        if (!foreground || gameView == null || (dialog != null && dialog.isShowing())) return;
+        BaseGame battle = gameView;
+        List<HexUpgrade> choices = battle.hexChoices();
+        if (choices.isEmpty()) return;
+        audio.pause();
+        String[] items = new String[choices.size()];
+        for (int i = 0; i < items.length; i++) {
+            HexUpgrade upgrade = choices.get(i);
+            items[i] = upgrade.title + "\n" + upgrade.description;
+        }
+        dialog = new AlertDialog.Builder(this).setTitle("第一波结束 · 选择海克斯")
+                .setItems(items, (selection, index) -> {
+                    if (gameView != battle || !battle.chooseHex(choices.get(index))) return;
+                    dialog = null;
+                    if (foreground) audio.resume();
+                })
+                .setNegativeButton("结束本局", (selection, which) -> showMenu())
+                .setCancelable(false).create();
+        dialog.show();
+    }
+
+    private void showGameOver(int score, boolean hexMode) {
         audio.stopMusic();
+        if (hexMode) {
+            boolean cleared = gameView != null && gameView.isHexRunCleared();
+            dialog = new AlertDialog.Builder(this)
+                    .setTitle(cleared ? "海克斯试飞通关" : "海克斯试飞结束")
+                    .setMessage("本局得分 " + score)
+                    .setPositiveButton("再来一次", (d, w) -> startGame(true))
+                    .setNegativeButton("返回菜单", (d, w) -> showMenu()).setCancelable(false).create();
+            dialog.show();
+            return;
+        }
         EditText id = new EditText(this);
         id.setHint("数字玩家 ID");
         id.setInputType(InputType.TYPE_CLASS_NUMBER);
@@ -167,7 +207,7 @@ public final class MainActivity extends AppCompatActivity {
         AlertDialog result = new AlertDialog.Builder(this).setTitle("游戏结束 · 得分 " + score)
                 .setMessage("输入玩家 ID 保存成绩，同一 ID 保留最高分。")
                 .setView(id).setPositiveButton("保存成绩", null)
-                .setNeutralButton("再来一次", (d, w) -> startGame())
+                .setNeutralButton("再来一次", (d, w) -> startGame(false))
                 .setNegativeButton("返回菜单", (d, w) -> showMenu()).setCancelable(false).create();
         dialog = result;
         result.setOnShowListener(d -> result.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
@@ -210,6 +250,10 @@ public final class MainActivity extends AppCompatActivity {
         super.onResume(); foreground = true;
         if (gameView != null) {
             gameView.activate();
+            if (!gameView.hexChoices().isEmpty()) {
+                showHexChoice();
+                return;
+            }
             if (!gameView.isOver() && gameView.isPaused()) showPause();
         }
         if (gameView == null || !gameView.isPaused()) audio.resume();
