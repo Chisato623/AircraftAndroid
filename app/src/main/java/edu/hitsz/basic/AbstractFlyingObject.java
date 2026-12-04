@@ -15,6 +15,8 @@ public abstract class AbstractFlyingObject {
     //locationX,locationY为图片中心位置坐标
     protected int locationX;
     protected int locationY;
+    private int previousX;
+    private int previousY;
 
     // x,y轴移动速度
     protected int speedX;
@@ -38,6 +40,7 @@ public abstract class AbstractFlyingObject {
     public AbstractFlyingObject(int locationX, int locationY, int speedX, int speedY) {
         this.locationX = locationX;
         this.locationY = locationY;
+        rememberPosition();
         this.speedX = speedX;
         this.speedY = speedY;
     }
@@ -93,6 +96,19 @@ public abstract class AbstractFlyingObject {
 
     public int getLocationY() {
         return locationY;
+    }
+
+    public final void rememberPosition() {
+        previousX = locationX;
+        previousY = locationY;
+    }
+
+    public final float renderX(float progress) {
+        return previousX + (locationX - previousX) * progress;
+    }
+
+    public final float renderY(float progress) {
+        return previousY + (locationY - previousY) * progress;
     }
 
     public void setLocation(double locationX, double locationY){

@@ -27,6 +27,10 @@ public final class Game implements PropEffectObserver {
     final List<BaseBullet> heroBullets = new ArrayList<>();
     final List<BaseBullet> enemyBullets = new ArrayList<>();
     final List<AbstractProp> props = new ArrayList<>();
+    private final List<AbstractAircraft> enemyView = Collections.unmodifiableList(enemies);
+    private final List<BaseBullet> heroBulletView = Collections.unmodifiableList(heroBullets);
+    private final List<BaseBullet> enemyBulletView = Collections.unmodifiableList(enemyBullets);
+    private final List<AbstractProp> propView = Collections.unmodifiableList(props);
     private final HeroAircraft hero;
     private final AbstractDifficulty difficulty;
     private final Events events;
@@ -70,11 +74,11 @@ public final class Game implements PropEffectObserver {
                 if (!enemy.notValid()) enemyBullets.addAll(enemy.shoot());
             }
         }
-        for (BaseBullet bullet : heroBullets) bullet.forward();
+        advanceObjects(heroBullets, true);
+        advanceObjects(enemyBullets, freezeCounter == 0);
         if (freezeCounter > 0) freezeCounter--;
-        else for (BaseBullet bullet : enemyBullets) bullet.forward();
-        for (AbstractAircraft enemy : enemies) enemy.forward();
-        for (AbstractProp prop : props) prop.forward();
+        advanceObjects(enemies, true);
+        advanceObjects(props, true);
         collisions();
         enemies.removeIf(AbstractFlyingObject::notValid);
         heroBullets.removeIf(AbstractFlyingObject::notValid);
@@ -97,6 +101,14 @@ public final class Game implements PropEffectObserver {
             } else if (hexRun.isChoosing()) {
                 events.hexChoiceReady();
             }
+        }
+    }
+
+    private static void advanceObjects(List<? extends AbstractFlyingObject> objects, boolean move) {
+        for (int i = 0; i < objects.size(); i++) {
+            AbstractFlyingObject object = objects.get(i);
+            object.rememberPosition();
+            if (move) object.forward();
         }
     }
 
@@ -225,8 +237,8 @@ public final class Game implements PropEffectObserver {
     public int getWaveSecondsLeft() { return hexRun == null ? 0 : hexRun.secondsLeft(); }
     public boolean hasShield() { return hexRun != null && hexRun.shieldSelected(); }
     public boolean isShieldReady() { return hexRun != null && hexRun.shieldReady(); }
-    public List<AbstractAircraft> getEnemies() { return Collections.unmodifiableList(enemies); }
-    public List<BaseBullet> getHeroBullets() { return Collections.unmodifiableList(heroBullets); }
-    public List<BaseBullet> getEnemyBullets() { return Collections.unmodifiableList(enemyBullets); }
-    public List<AbstractProp> getProps() { return Collections.unmodifiableList(props); }
+    public List<AbstractAircraft> getEnemies() { return enemyView; }
+    public List<BaseBullet> getHeroBullets() { return heroBulletView; }
+    public List<BaseBullet> getEnemyBullets() { return enemyBulletView; }
+    public List<AbstractProp> getProps() { return propView; }
 }

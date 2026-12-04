@@ -6,6 +6,8 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.RectF;
+import android.os.Build;
+import android.os.Debug;
 import android.os.SystemClock;
 import android.view.MotionEvent;
 import android.view.SurfaceHolder;
@@ -18,25 +20,34 @@ import edu.hitsz.application.Main;
 import edu.hitsz.basic.AbstractFlyingObject;
 import edu.hitsz.music.MySoundPool;
 import java.util.List;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import java.util.function.IntConsumer;
 
 /** Renders the game on a worker thread while Android owns input and dialogs. */
 final class BaseGame extends SurfaceView implements SurfaceHolder.Callback, Runnable {
+    private static final long TICK_NANOS = TimeUnit.MILLISECONDS.toNanos(Game.TICK_MS);
+    private static final long FRAME_NANOS = TimeUnit.SECONDS.toNanos(1) / 60;
     private final Object stateLock = new Object();
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final RectF destination = new RectF();
-    private final Bitmap background;
+    private final int difficulty;
     private final Game game;
     private final Runnable pauseRequested;
     private float scale = 1, offsetX, offsetY, touchX, touchY;
     private int pointerId = -1;
     private boolean foreground, paused, surfaceReady, redraw;
     private Thread renderThread;
+    private volatile String ramLabel = "RAM: --";
+    private int displayedScore, displayedHp, displayedWave, displayedSeconds;
+    private String scoreLabel, hpLabel, waveLabel;
 
     BaseGame(Context context, int difficulty, boolean hexMode, MySoundPool sounds, Consumer<Boolean> bossMusic,
              IntConsumer gameOver, Runnable pauseRequested, Runnable hexChoiceReady) {
         super(context);
+        this.difficulty = difficulty;
         this.pauseRequested = pauseRequested;
         game = new Game(difficulty, new Game.Events() {
             @Override public void sound(String name) { onUi(() -> sounds.play(name)); }
@@ -44,8 +55,6 @@ final class BaseGame extends SurfaceView implements SurfaceHolder.Callback, Runn
             @Override public void gameOver(int score) { onUi(() -> gameOver.accept(score)); }
             @Override public void hexChoiceReady() { onUi(hexChoiceReady); }
         }, hexMode);
-        background = difficulty == 0 ? ImageManager.BACKGROUND_IMAGE
-                : difficulty == 1 ? ImageManager.BACKGROUND_IMAGE_3 : ImageManager.BACKGROUND_IMAGE_5;
         setContentDescription("飞机大战：拖动手指移动飞机，自动射击。右上角暂停。");
         setFocusable(true);
         setKeepScreenOn(true);
@@ -158,59 +167,135 @@ final class BaseGame extends SurfaceView implements SurfaceHolder.Callback, Runn
 
     @Override public void run() {
         SurfaceHolder holder = getHolder();
-        long nextTick = SystemClock.uptimeMillis() + Game.TICK_MS;
+        Bitmap background = ImageManager.loadBackground(getResources(), difficulty);
+        long nextTick = 0, nextFrame = 0, lastTick = 0;
+        boolean wasPlaying = false, hasTick = false;
+        boolean hardwareCanvas = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O;
+        boolean hasHardwareFrame = false;
+        long fpsWindowStart = -1;
+        int postedFrames = 0;
+        String fpsLabel = "FPS：--";
+        ramLabel = "RAM: --";
+        ScheduledExecutorService memorySampler = Executors.newSingleThreadScheduledExecutor();
         try {
+            Debug.MemoryInfo memoryInfo = new Debug.MemoryInfo();
+            memorySampler.scheduleWithFixedDelay(() -> {
+                Debug.getMemoryInfo(memoryInfo);
+                ramLabel = "RAM: " + Math.round(memoryInfo.getTotalPss() / 1024.0) + " MB";
+            }, 0, 2, TimeUnit.SECONDS);
             while (true) {
+                boolean playing;
                 synchronized (stateLock) {
                     if (!surfaceReady) return;
-                    boolean playing = foreground && !paused && !game.isOver() && !game.isChoosingHex();
-                    long now = SystemClock.uptimeMillis();
-                    if (!playing) nextTick = now + Game.TICK_MS;
+                    playing = isPlaying();
+                    long now = System.nanoTime();
+                    if (playing && !wasPlaying) {
+                        nextTick = now + TICK_NANOS;
+                        nextFrame = now;
+                    }
                     if (playing && now >= nextTick) {
                         game.tick();
-                        nextTick = Math.max(nextTick + Game.TICK_MS, now);
-                        redraw = true;
+                        lastTick = now;
+                        hasTick = true;
+                        nextTick = Math.max(nextTick + TICK_NANOS, now);
+                        playing = isPlaying();
+                        if (!playing) redraw = true;
                     }
-                    if (!redraw) {
-                        stateLock.wait(playing ? Math.max(1, nextTick - now) : 0);
+                    wasPlaying = playing;
+                    if (!playing) {
+                        hasTick = false;
+                        fpsWindowStart = -1;
+                        postedFrames = 0;
+                        fpsLabel = "FPS：--";
+                    }
+                    if (playing && now < nextFrame) {
+                        TimeUnit.NANOSECONDS.timedWait(stateLock, Math.min(nextTick, nextFrame) - now);
                         continue;
                     }
+                    if (!playing && !redraw) {
+                        stateLock.wait();
+                        continue;
+                    }
+                    if (playing) nextFrame += ((now - nextFrame) / FRAME_NANOS + 1) * FRAME_NANOS;
                     redraw = false;
                 }
-                Canvas canvas = holder.lockCanvas();
+                Canvas canvas;
+                try {
+                    canvas = hardwareCanvas ? holder.lockHardwareCanvas() : holder.lockCanvas();
+                } catch (IllegalStateException unavailable) {
+                    if (hardwareCanvas && !hasHardwareFrame) {
+                        hardwareCanvas = false;
+                        synchronized (stateLock) {
+                            if (surfaceReady) requestFrame();
+                        }
+                    }
+                    continue;
+                }
                 if (canvas == null) continue;
+                hasHardwareFrame |= hardwareCanvas;
                 try {
                     synchronized (stateLock) {
-                        if (surfaceReady) drawFrame(canvas);
+                        if (surfaceReady) {
+                            float progress = hasTick && isPlaying()
+                                    ? Math.min(1f, (System.nanoTime() - lastTick) / (float) TICK_NANOS) : 1f;
+                            drawFrame(canvas, background, fpsLabel, progress);
+                        }
                     }
                 } finally {
                     holder.unlockCanvasAndPost(canvas);
                 }
+                if (playing) {
+                    long now = SystemClock.uptimeMillis();
+                    if (fpsWindowStart < 0) {
+                        fpsWindowStart = now;
+                    } else {
+                        postedFrames++;
+                        long elapsed = now - fpsWindowStart;
+                        if (elapsed >= 1_000) {
+                            fpsLabel = "FPS：" + Math.round(postedFrames * 1_000.0 / elapsed);
+                            fpsWindowStart = now;
+                            postedFrames = 0;
+                        }
+                    }
+                }
             }
         } catch (InterruptedException exception) {
             Thread.currentThread().interrupt();
+        } finally {
+            memorySampler.shutdownNow();
         }
     }
 
-    private void drawFrame(Canvas canvas) {
+    // Called with stateLock held.
+    private boolean isPlaying() {
+        return foreground && !paused && !game.isOver() && !game.isChoosingHex();
+    }
+
+    private void drawFrame(Canvas canvas, Bitmap background, String fpsLabel, float progress) {
         canvas.drawColor(Color.rgb(7, 14, 25));
         int saved = canvas.save();
         canvas.translate(offsetX, offsetY);
         canvas.scale(scale, scale);
         canvas.clipRect(0, 0, Main.WINDOW_WIDTH, Main.WINDOW_HEIGHT);
-        int top = game.getBackgroundTop();
+        // Each tick scrolls one pixel. Wrap the interpolated offset at the tile seam.
+        float top = game.getBackgroundTop() - 1f + progress;
+        if (top < 0) top += Main.WINDOW_HEIGHT;
         destination.set(0, top - Main.WINDOW_HEIGHT, Main.WINDOW_WIDTH, top);
         canvas.drawBitmap(background, null, destination, paint);
         destination.offset(0, Main.WINDOW_HEIGHT);
         canvas.drawBitmap(background, null, destination, paint);
-        drawObjects(canvas, game.getEnemyBullets());
-        drawObjects(canvas, game.getHeroBullets());
-        for (AbstractAircraft enemy : game.getEnemies()) drawObject(canvas, enemy, enemyImage(enemy));
-        drawObjects(canvas, game.getProps());
+        drawObjects(canvas, game.getEnemyBullets(), progress);
+        drawObjects(canvas, game.getHeroBullets(), progress);
+        List<AbstractAircraft> enemies = game.getEnemies();
+        for (int i = 0; i < enemies.size(); i++) {
+            AbstractAircraft enemy = enemies.get(i);
+            drawObject(canvas, enemy, enemyImage(enemy), progress);
+        }
+        drawObjects(canvas, game.getProps(), progress);
         HeroAircraft hero = game.getHero();
         Bitmap heroImage = hero.getFireMode() == HeroAircraft.FIRE_MODE_SCATTER ? ImageManager.HERO_FIRE_IMAGE
                 : hero.getFireMode() == HeroAircraft.FIRE_MODE_CIRCULAR ? ImageManager.HERO_SUPER_FIRE_IMAGE : ImageManager.HERO_IMAGE;
-        drawObject(canvas, hero, heroImage);
+        drawObject(canvas, hero, heroImage, 1f);
         if (game.isShieldReady()) {
             paint.setColor(0x8846CEF4);
             canvas.drawCircle(hero.getLocationX(), hero.getLocationY(), 28, paint);
@@ -222,22 +307,48 @@ final class BaseGame extends SurfaceView implements SurfaceHolder.Callback, Runn
         paint.setColor(Color.WHITE);
         paint.setTextSize(21);
         paint.setFakeBoldText(true);
-        canvas.drawText("得分 " + game.getScore(), 14, 25, paint);
+        updateHudLabels(hero.getHp());
+        canvas.drawText(scoreLabel, 14, 25, paint);
         paint.setFakeBoldText(false);
         paint.setTextSize(16);
-        canvas.drawText("生命 " + hero.getHp() + " / 100", 14, 47, paint);
-        if (game.getWaveNumber() > 0) {
-            canvas.drawText("第 " + game.getWaveNumber() + " / 3 波 · " + game.getWaveSecondsLeft() + " 秒", 170, 25, paint);
+        canvas.drawText(hpLabel, 14, 47, paint);
+        if (displayedWave > 0) {
+            canvas.drawText(waveLabel, 170, 25, paint);
             if (game.hasShield()) canvas.drawText(game.isShieldReady() ? "护盾就绪" : "护盾充能中", 170, 47, paint);
         }
-        paint.setTextSize(20);
-        canvas.drawText("暂停", 445, 35, paint);
+        paint.setTextAlign(Paint.Align.RIGHT);
+        paint.setTextSize(14);
+        canvas.drawText(fpsLabel, 498, 16, paint);
+        canvas.drawText(ramLabel, 498, 33, paint);
+        paint.setTextSize(16);
+        canvas.drawText("暂停", 498, 51, paint);
+        paint.setTextAlign(Paint.Align.LEFT);
         if ((paused || game.isChoosingHex()) && !game.isOver()) {
             paint.setColor(0x88000000);
             canvas.drawRect(0, 57, 512, 768, paint);
         }
         canvas.restoreToCount(saved);
     }
+
+    private void updateHudLabels(int hp) {
+        int score = game.getScore();
+        if (scoreLabel == null || displayedScore != score) {
+            displayedScore = score;
+            scoreLabel = "得分 " + score;
+        }
+        if (hpLabel == null || displayedHp != hp) {
+            displayedHp = hp;
+            hpLabel = "生命 " + hp + " / 100";
+        }
+        int wave = game.getWaveNumber();
+        int seconds = game.getWaveSecondsLeft();
+        if (displayedWave != wave || displayedSeconds != seconds) {
+            displayedWave = wave;
+            displayedSeconds = seconds;
+            if (wave > 0) waveLabel = "第 " + wave + " / 3 波 · " + seconds + " 秒";
+        }
+    }
+
     private Bitmap enemyImage(AbstractAircraft enemy) {
         if (!enemy.isFrozenOrSlowed()) return enemy.getImage();
         if (enemy instanceof MobEnemy) return ImageManager.MOB_ENEMY_FROZEN_IMAGE;
@@ -246,12 +357,15 @@ final class BaseGame extends SurfaceView implements SurfaceHolder.Callback, Runn
         if (enemy instanceof EliteEnemy) return ImageManager.ELITE_ENEMY_FROZEN_IMAGE;
         return enemy.getImage();
     }
-    private void drawObjects(Canvas canvas, Iterable<? extends AbstractFlyingObject> objects) {
-        for (AbstractFlyingObject object : objects) drawObject(canvas, object, object.getImage());
+    private void drawObjects(Canvas canvas, List<? extends AbstractFlyingObject> objects, float progress) {
+        for (int i = 0; i < objects.size(); i++) {
+            AbstractFlyingObject object = objects.get(i);
+            drawObject(canvas, object, object.getImage(), progress);
+        }
     }
-    private void drawObject(Canvas canvas, AbstractFlyingObject object, Bitmap image) {
-        if (!object.notValid()) canvas.drawBitmap(image, object.getLocationX() - image.getWidth() / 2f,
-                object.getLocationY() - image.getHeight() / 2f, paint);
+    private void drawObject(Canvas canvas, AbstractFlyingObject object, Bitmap image, float progress) {
+        if (!object.notValid()) canvas.drawBitmap(image, object.renderX(progress) - image.getWidth() / 2f,
+                object.renderY(progress) - image.getHeight() / 2f, paint);
     }
     @Override public boolean onTouchEvent(MotionEvent event) {
         synchronized (stateLock) {

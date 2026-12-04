@@ -30,11 +30,6 @@ public class ImageManager {
      */
     private static final Map<String, Bitmap> CLASSNAME_IMAGE_MAP = new HashMap<>();
 
-    public static Bitmap BACKGROUND_IMAGE;
-    public static Bitmap BACKGROUND_IMAGE_2;
-    public static Bitmap BACKGROUND_IMAGE_3;
-    public static Bitmap BACKGROUND_IMAGE_4;
-    public static Bitmap BACKGROUND_IMAGE_5;
     public static Bitmap HERO_IMAGE;
     public static Bitmap HERO_FIRE_IMAGE;
     public static Bitmap HERO_SUPER_FIRE_IMAGE;
@@ -57,12 +52,6 @@ public static Bitmap ELITE_ENEMY_IMAGE;
     private static boolean initialized;
     public static synchronized void initialize(Resources resources) {
         if (initialized) return;
-        BACKGROUND_IMAGE = load(resources, R.drawable.bg);
-        BACKGROUND_IMAGE_2 = load(resources, R.drawable.bg2);
-        BACKGROUND_IMAGE_3 = load(resources, R.drawable.bg3);
-        BACKGROUND_IMAGE_4 = load(resources, R.drawable.bg4);
-        BACKGROUND_IMAGE_5 = load(resources, R.drawable.bg5);
-
         HERO_IMAGE = load(resources, R.drawable.hero);
         HERO_FIRE_IMAGE = load(resources, R.drawable.hero_fire);
         HERO_SUPER_FIRE_IMAGE = load(resources, R.drawable.hero_super_fire);
@@ -96,6 +85,11 @@ public static Bitmap ELITE_ENEMY_IMAGE;
         CLASSNAME_IMAGE_MAP.put(FrozenProp.class.getName(), PROP_FROZEN_IMAGE);
         CLASSNAME_IMAGE_MAP.put(BossEnemy.class.getName(), BOSS_ENEMY_IMAGE);
         initialized = true;
+    }
+
+    public static Bitmap loadBackground(Resources resources, int difficulty) {
+        int resourceId = difficulty == 0 ? R.drawable.bg : difficulty == 1 ? R.drawable.bg3 : R.drawable.bg5;
+        return load(resources, resourceId);
     }
 
     private static Bitmap load(Resources resources, int resourceId) {
