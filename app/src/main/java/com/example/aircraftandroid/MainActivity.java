@@ -111,7 +111,6 @@ public final class MainActivity extends AppCompatActivity {
         Button board = new Button(this);
         board.setText("排行榜"); board.setOnClickListener(v -> showLeaderboard()); menu.addView(board);
         addVolumeControl(menu);
-        menu.addView(text("拖动手指移动飞机 · 自动射击\n黄色圆点是敌方子弹的命中区域\n拾取补给恢复生命、强化火力或冻结敌人\n切到后台会自动暂停", 14, 0xFFB8C9DC));
         container.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
     }
 

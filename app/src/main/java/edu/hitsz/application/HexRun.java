@@ -9,6 +9,8 @@ final class HexRun {
     private enum Phase { FIGHTING, CHOOSING, CLEARED }
 
     private static final WavePlan[] WAVES = WavePlan.values();
+    // TODO: For seeded challenges, split a run's SplittableRandom into separate
+    // streams for enemy generation and Hex draws. Keep each draw fixed until chosen.
     private static final List<HexUpgrade> TRIAL_CHOICES =
             Collections.unmodifiableList(Arrays.asList(HexUpgrade.values()));
     private static final int SHIELD_RECHARGE_TICKS = 15_000 / Game.TICK_MS;
