@@ -53,6 +53,7 @@ final class BaseGame extends SurfaceView implements SurfaceHolder.Callback, Runn
     private Thread renderThread;
     private volatile String ramLabel = "RAM: --";
     private final BattleHud hud;
+    private final Explosions explosions = new Explosions();
     private volatile boolean showStats = true;
     private IntConsumer publishScore;
 
@@ -85,6 +86,7 @@ final class BaseGame extends SurfaceView implements SurfaceHolder.Callback, Runn
             @Override public void bossMusic(boolean boss) { onUi(() -> bossMusic.accept(boss)); }
             @Override public void gameOver(int score) { onUi(() -> gameOver.accept(score)); }
             @Override public void hexChoiceReady() { onUi(hexChoiceReady); }
+            @Override public void enemyDestroyed(AbstractAircraft enemy) { explosions.spawn(enemy); }
         }, hexMode, seed);
         setContentDescription("飞机大战：拖动手指移动飞机，自动射击。右上角暂停。");
         setFocusable(true);
@@ -252,6 +254,7 @@ final class BaseGame extends SurfaceView implements SurfaceHolder.Callback, Runn
                         nextFrame = now;
                     }
                     if (playing && now >= nextTick) {
+                        explosions.tick();
                         game.tick();
                         if (publishScore != null) publishScore.accept(game.getScore());
                         lastTick = now;
@@ -356,6 +359,7 @@ final class BaseGame extends SurfaceView implements SurfaceHolder.Callback, Runn
             canvas.restoreToCount(saved);
             return;
         }
+        explosions.draw(canvas, progress);
         drawObjects(canvas, game.getEnemyBullets(), progress);
         drawObjects(canvas, game.getHeroBullets(), progress);
         List<AbstractAircraft> enemies = game.getEnemies();

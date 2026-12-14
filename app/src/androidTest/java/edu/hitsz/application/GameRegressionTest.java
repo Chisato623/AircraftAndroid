@@ -19,11 +19,13 @@ import static org.junit.Assert.*;
 @RunWith(AndroidJUnit4.class)
 public class GameRegressionTest {
     private int gameOverEvents;
+    private final List<AbstractAircraft> destroyed = new ArrayList<>();
     private final List<String> sounds = new ArrayList<>();
     private final Game.Events events = new Game.Events() {
         public void sound(String name) { sounds.add(name); }
         public void bossMusic(boolean boss) { }
         public void gameOver(int score) { gameOverEvents++; }
+        public void enemyDestroyed(AbstractAircraft enemy) { destroyed.add(enemy); }
     };
     @Before public void loadImages() {
         ImageManager.initialize(InstrumentationRegistry.getInstrumentation().getTargetContext().getResources());
@@ -57,6 +59,7 @@ public class GameRegressionTest {
         for (int i = 0; i < 40; i++) game.tick();
         assertTrue(game.getEnemies().isEmpty());
         assertEquals(10, game.getScore());
+        assertEquals(1, destroyed.size());
         assertEquals(Collections.singletonList("bullet_hit"), sounds);
     }
 
@@ -102,6 +105,7 @@ public class GameRegressionTest {
         game.tick();
         assertTrue(game.getEnemies().isEmpty());
         assertEquals(0, game.getScore());
+        assertTrue(destroyed.isEmpty());
     }
 
     @Test public void aircraftCollisionWorksWithoutHeroBullets() {
@@ -117,6 +121,7 @@ public class GameRegressionTest {
         game.heroBullets.add(new HeroBullet(200, 100, 0, 0, 30));
         game.collisions();
         assertEquals(30, game.enemies.get(0).getHp());
+        assertTrue(destroyed.isEmpty());
         assertEquals(60, game.enemies.get(1).getHp());
     }
     @Test public void deadHeroCannotBeRevivedBySameFrameHealthPickup() {
@@ -163,6 +168,9 @@ public class GameRegressionTest {
         assertTrue(game.enemies.get(0).notValid());
         assertEquals(20, game.enemies.get(1).getHp());
         assertEquals(500, game.enemies.get(2).getHp());
+        assertEquals(Collections.singletonList(game.enemies.get(0)), destroyed);
+        game.onBombCollected();
+        assertEquals(Arrays.asList(game.enemies.get(0), game.enemies.get(1)), destroyed);
         assertEquals(0, game.getScore());
     }
     @Test public void touchMovementClampsWholeHeroInsidePlayfield() {

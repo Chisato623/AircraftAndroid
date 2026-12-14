@@ -16,6 +16,7 @@ public final class Game implements PropEffectObserver {
         void sound(String name);
         void bossMusic(boolean boss);
         void gameOver(int score);
+        default void enemyDestroyed(AbstractAircraft enemy) { }
         default void hexChoiceReady() { }
     }
 
@@ -218,6 +219,7 @@ public final class Game implements PropEffectObserver {
     }
 
     private void destroyed(AbstractAircraft enemy) {
+        events.enemyDestroyed(enemy);
         score += enemy.getDestroyScore();
         int drops = enemy instanceof BossEnemy ? 3 : (score % 50 == 0 ? 1 : 0);
         if (enemy instanceof BossEnemy) events.bossMusic(false);
@@ -235,6 +237,7 @@ public final class Game implements PropEffectObserver {
             if (enemy.notValid() || enemy instanceof BossEnemy) continue;
             if (enemy instanceof EliteEnemyPro) enemy.decreaseHp(100);
             else enemy.vanish();
+            if (enemy.notValid()) events.enemyDestroyed(enemy);
         }
     }
 
