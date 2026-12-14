@@ -3,8 +3,6 @@ package com.example.aircraftandroid;
 import android.content.Intent;
 import android.database.sqlite.SQLiteException;
 import android.os.Bundle;
-import android.graphics.Color;
-import android.view.Gravity;
 import android.view.View;
 import android.view.WindowManager;
 import android.widget.*;
@@ -89,64 +87,78 @@ public final class MainActivity extends AppCompatActivity {
         container.removeAllViews();
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
-        RadioGroup levels = new RadioGroup(this);
-        levels.setOrientation(RadioGroup.HORIZONTAL);
-        levels.setGravity(Gravity.CENTER);
-        String[] names = {"简单", "普通", "困难"};
-        for (int i = 0; i < names.length; i++) {
-            RadioButton button = new RadioButton(this);
-            button.setId(View.generateViewId());
-            button.setText(names[i]); button.setTextColor(Color.WHITE);
-            final int level = i;
-            levels.addView(button);
-            button.setChecked(i == selectedDifficulty);
-            button.setOnClickListener(v -> {
-                selectedDifficulty = level;
-                getPreferences(MODE_PRIVATE).edit().putInt("difficulty", level).apply();
-            });
-        }
-        Button start = new Button(this);
-        start.setText("经典模式"); start.setOnClickListener(v -> startGame(false));
-        Button hex = new Button(this);
-        hex.setText("海克斯模式"); hex.setOnClickListener(v -> startGame(true));
-        Button online = new Button(this);
-        online.setText("联机对战 · 云排行榜");
+        TitleMenu.Option start = new TitleMenu.Option(this, "经典模式");
+        start.setOnClickListener(v -> startGame(false));
+        TitleMenu.Option hex = new TitleMenu.Option(this, "海克斯模式");
+        hex.setOnClickListener(v -> startGame(true));
+        TitleMenu.Option online = new TitleMenu.Option(this, "联机对战");
+        online.setContentDescription("联机对战与云排行榜");
         online.setOnClickListener(v -> {
             if (android.os.Build.VERSION.SDK_INT >= 37)
                 networkPermission.launch(android.Manifest.permission.ACCESS_LOCAL_NETWORK);
             else showLobby();
         });
-        Button board = new Button(this);
-        board.setText("排行榜"); board.setOnClickListener(v -> showLeaderboard());
-        LinearLayout volume = new LinearLayout(this);
-        volume.setOrientation(LinearLayout.VERTICAL);
-        addVolumeControl(volume, true);
-        TitleMenu menu = new TitleMenu(this, levels, volume, start, hex, online, board);
+        TitleMenu.Option board = new TitleMenu.Option(this, "排行榜");
+        board.setOnClickListener(v -> showLeaderboard());
+        LinearLayout settings = new LinearLayout(this);
+        settings.setOrientation(LinearLayout.VERTICAL);
+        String[] names = {"简单", "普通", "困难"};
+        settings.setPadding(dp(12), 0, dp(12), 0);
+        ArcadeSettings.Label difficulty = new ArcadeSettings.Label(this, "难度", ArcadeSettings.IVORY);
+        difficulty.setValue(names[selectedDifficulty]);
+        difficulty.setFocusable(true);
+        difficulty.setOnClickListener(v -> showDifficulty(names, difficulty));
+        settings.addView(difficulty, new LinearLayout.LayoutParams(-1, dp(48)));
+        addVolumeControl(settings);
+        TitleMenu menu = new TitleMenu(this, settings, start, hex, online, board);
         scroll.addView(menu, new ScrollView.LayoutParams(-1, -2));
         container.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
     }
 
-    private void addVolumeControl(LinearLayout parent, boolean useMenuColors) {
+    private LinearLayout settingsPanel(String title) {
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setBackgroundColor(0xFF080D26);
+        panel.setPadding(dp(32), dp(14), dp(32), dp(14));
+        panel.addView(new ArcadeSettings.Label(this, title, ArcadeSettings.IVORY),
+                new LinearLayout.LayoutParams(-1, dp(48)));
+        View rule = new View(this);
+        rule.setBackgroundColor(0xFF394874);
+        panel.addView(rule, new LinearLayout.LayoutParams(-1, dp(2)));
+        return panel;
+    }
+
+    private void showDifficulty(String[] names, ArcadeSettings.Label difficulty) {
+        LinearLayout panel = settingsPanel("选择难度");
+        for (int i = 0; i < names.length; i++) {
+            int level = i;
+            ArcadeSettings.Label item = new ArcadeSettings.Label(this, names[i],
+                    i == selectedDifficulty ? ArcadeSettings.GOLD : ArcadeSettings.IVORY);
+            item.setSelected(i == selectedDifficulty);
+            item.setFocusable(true);
+            item.setOnClickListener(v -> {
+                selectedDifficulty = level;
+                getPreferences(MODE_PRIVATE).edit().putInt("difficulty", level).apply();
+                difficulty.setValue(names[level]);
+                dismissDialog();
+            });
+            panel.addView(item, new LinearLayout.LayoutParams(-1, dp(52)));
+        }
+        dialog = new AlertDialog.Builder(this).setView(panel).show();
+    }
+
+    private void addVolumeControl(LinearLayout parent) {
         int percent = Math.round(audio.getVolume() * MAX_VOLUME_PERCENT);
-        TextView label = new TextView(parent.getContext());
-        label.setText("游戏音量 " + percent + "%");
-        label.setTextSize(16);
-        label.setGravity(Gravity.CENTER);
-        label.setPadding(0, dp(8), 0, dp(8));
-        if (useMenuColors) label.setTextColor(Color.WHITE);
-        SeekBar volume = new SeekBar(parent.getContext());
+        ArcadeSettings.Label label = new ArcadeSettings.Label(this, "音量", ArcadeSettings.IVORY);
+        label.setValue(percent + "%");
+        parent.addView(label, new LinearLayout.LayoutParams(-1, dp(32)));
+        SeekBar volume = new ArcadeSettings.Meter(this);
         volume.setContentDescription("游戏音量");
         volume.setMax(MAX_VOLUME_PERCENT);
-        if (useMenuColors) {
-            android.content.res.ColorStateList tint = android.content.res.ColorStateList.valueOf(0xFF70E9FF);
-            volume.setProgressTintList(tint);
-            volume.setThumbTintList(tint);
-            volume.setMinimumHeight(dp(48));
-        }
         volume.setProgress(percent);
         volume.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar bar, int value, boolean fromUser) {
-                label.setText("游戏音量 " + value + "%");
+                label.setValue(value + "%");
                 if (fromUser) {
                     audio.setVolume(value / (float) MAX_VOLUME_PERCENT);
                     getPreferences(MODE_PRIVATE).edit().putInt(VOLUME_PREFERENCE, value).apply();
@@ -156,8 +168,7 @@ public final class MainActivity extends AppCompatActivity {
             @Override public void onStartTrackingTouch(SeekBar bar) { }
             @Override public void onStopTrackingTouch(SeekBar bar) { }
         });
-        parent.addView(label);
-        parent.addView(volume, new LinearLayout.LayoutParams(-1, -2));
+        parent.addView(volume, new LinearLayout.LayoutParams(-1, dp(48)));
     }
 
     private void showLobby() {
@@ -289,18 +300,25 @@ public final class MainActivity extends AppCompatActivity {
         gameView.pauseGame();
         audio.pause();
         if (dialog != null && dialog.isShowing()) return;
-        AlertDialog.Builder pauseDialog = new AlertDialog.Builder(this);
-        LinearLayout controls = new LinearLayout(pauseDialog.getContext());
-        controls.setOrientation(LinearLayout.VERTICAL);
-        controls.setPadding(dp(24), dp(8), dp(24), dp(8));
-        addVolumeControl(controls, false);
-        dialog = pauseDialog.setTitle("游戏已暂停")
-                .setView(controls)
-                .setPositiveButton("继续", (d, w) -> {
-                    dialog = null; audio.resume(); gameView.resumeGame();
-                }).setNegativeButton("返回菜单", (d, w) -> showMenu())
-                .setCancelable(false).create();
-        dialog.show();
+        LinearLayout controls = settingsPanel("游戏已暂停");
+        LinearLayout volume = new LinearLayout(this);
+        volume.setOrientation(LinearLayout.VERTICAL);
+        volume.setPadding(0, dp(14), 0, dp(6));
+        addVolumeControl(volume);
+        controls.addView(volume);
+        ArcadeSettings.Label resume = new ArcadeSettings.Label(this, "继续游戏", ArcadeSettings.GOLD);
+        resume.setFocusable(true);
+        resume.setOnClickListener(v -> {
+            dismissDialog();
+            audio.resume();
+            gameView.resumeGame();
+        });
+        controls.addView(resume, new LinearLayout.LayoutParams(-1, dp(52)));
+        ArcadeSettings.Label back = new ArcadeSettings.Label(this, "返回菜单", ArcadeSettings.IVORY);
+        back.setFocusable(true);
+        back.setOnClickListener(v -> showMenu());
+        controls.addView(back, new LinearLayout.LayoutParams(-1, dp(52)));
+        dialog = new AlertDialog.Builder(this).setView(controls).setCancelable(false).show();
     }
     private void showHexChoice() {
         if (!foreground || gameView == null || (dialog != null && dialog.isShowing())) return;

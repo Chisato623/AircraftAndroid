@@ -32,10 +32,17 @@ public class AndroidPortTest {
                     androidx.appcompat.app.AlertDialog pause = (androidx.appcompat.app.AlertDialog) field.get(activity);
                     assertNotNull(pause);
                     assertTrue(pause.isShowing());
-                    assertTrue(pause.getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick());
+                    View panel = pause.getWindow().getDecorView();
+                    assertTrue(findText(panel, "游戏已暂停") instanceof ArcadeSettings.Label);
+                    assertTrue(findText(panel, "返回菜单") instanceof ArcadeSettings.Label);
+                    java.util.ArrayList<View> meters = new java.util.ArrayList<>();
+                    panel.findViewsWithText(meters, "游戏音量", View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION);
+                    assertEquals(1, meters.size());
+                    assertTrue(meters.get(0) instanceof ArcadeSettings.Meter);
+                    assertTrue(findText(panel, "继续游戏").performClick());
+                    assertFalse(pause.isShowing());
                 } catch (ReflectiveOperationException e) { throw new AssertionError(e); }
             });
-            // AlertDialog delivers its button listener through a Handler message.
             InstrumentationRegistry.getInstrumentation().waitForIdleSync();
             scenario.onActivity(activity -> assertFalse(findGame(activity.getWindow().getDecorView()).isPaused()));
         }

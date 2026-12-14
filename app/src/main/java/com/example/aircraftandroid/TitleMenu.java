@@ -1,194 +1,170 @@
 package com.example.aircraftandroid;
 
-import android.animation.ObjectAnimator;
+import android.animation.AnimatorSet;
 import android.animation.ValueAnimator;
 import android.content.Context;
-import android.content.res.ColorStateList;
+import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Color;
-import android.graphics.LinearGradient;
 import android.graphics.Paint;
-import android.graphics.Shader;
-import android.graphics.Typeface;
-import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.RippleDrawable;
-import android.graphics.drawable.StateListDrawable;
+import android.graphics.drawable.BitmapDrawable;
 import android.os.Build;
-import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.animation.OvershootInterpolator;
-import android.widget.Button;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.RadioButton;
-import android.widget.RadioGroup;
-import android.widget.TextView;
+import androidx.appcompat.widget.AppCompatButton;
 import java.util.Random;
 
-/** The two end panels share spare height, while the controls keep their touch targets. */
-final class TitleMenu extends LinearLayout {
-    private static final int CYAN = 0xFF70E9FF;
-    private final LinearLayout controls, title, volume;
-    private final ImageView hero, boss;
-    private final Paint sky = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint starPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final boolean compact;
+/** Static starfield and tracers beneath the animated aircraft. */
+final class TitleMenu extends ViewGroup {
+    private static final int GOLD = 0xFFFFD629, IVORY = 0xFFFFF2D7;
+    private final Paint paint = new Paint(0);
     private final Random stars = new Random();
-    private final ObjectAnimator heroFloat, bossFloat;
+    private final ImageView hero, boss, logo;
+    private final ImageView[] escorts = new ImageView[3];
+    private final LinearLayout modes, settings;
+    private final AnimatorSet flight = new AnimatorSet();
     private boolean entered;
 
-    TitleMenu(Context context, RadioGroup difficulty, LinearLayout volume, Button... modes) {
+    TitleMenu(Context context, LinearLayout settings, Option... choices) {
         super(context);
-        this.volume = volume;
-        compact = getResources().getConfiguration().screenHeightDp < 660;
-        setOrientation(VERTICAL);
-        setGravity(Gravity.CENTER_HORIZONTAL);
+        this.settings = settings;
         setWillNotDraw(false);
-        boss = plane(R.drawable.title_boss);
+        logo = sprite(ArcadeArt.logo());
+        logo.setContentDescription("飞机大战");
         hero = plane(R.drawable.title_hero);
-        title = new LinearLayout(context);
-        title.setOrientation(VERTICAL);
-        title.setGravity(Gravity.CENTER);
-        TextView name = new TextView(context);
-        name.setText("飞机大战");
-        name.setTextColor(Color.WHITE);
-        int width = getResources().getConfiguration().screenWidthDp;
-        name.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, Math.min(38, width * 0.099f));
-        name.setGravity(Gravity.CENTER);
-        name.setTypeface(Typeface.DEFAULT_BOLD);
-        name.getPaint().setTextSkewX(-0.14f);
-        name.setShadowLayer(dp(4), 0, dp(3), 0xFF126AD2);
-        name.setPadding(dp(5), 0, dp(5), 0);
-        title.addView(name, new LayoutParams(-1, -2));
-        TextView subtitle = new TextView(context);
-        subtitle.setText("AIRCRAFT");
-        subtitle.setLetterSpacing(0.32f);
-        subtitle.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, Math.min(15, width * 0.039f));
-        subtitle.setGravity(Gravity.CENTER);
-        subtitle.setTypeface(Typeface.DEFAULT_BOLD);
-        subtitle.setTextColor(CYAN);
-        title.addView(subtitle);
-        addPanel(boss, title, true);
-
-        controls = new LinearLayout(context);
-        controls.setOrientation(VERTICAL);
-        controls.setPadding(dp(26), 0, dp(26), 0);
-        styleDifficulty(difficulty);
-        controls.addView(difficulty, new LayoutParams(-1, -2));
-        for (int i = 0; i < modes.length; i++) {
-            Button button = modes[i];
-            boolean primary = i == 0;
-            button.setTextColor(primary ? 0xFF021831 : 0xFFEAF6FF);
-            button.setTextSize(primary ? 19 : 16);
-            button.setTypeface(Typeface.DEFAULT_BOLD);
-            button.setMinHeight(dp(compact ? 48 : primary ? 56 : 50));
-            button.setStateListAnimator(null);
-            button.setElevation(0);
-            button.setBackground(new RippleDrawable(ColorStateList.valueOf(0x5570E9FF),
-                    primary ? panel(0xFF85F6FF, 0xFF2CB9FF, CYAN)
-                            : panel(0xF0183657, 0xF00A1C38, 0x99468EC0), null));
-            button.setPadding(dp(12), dp(8), dp(12), dp(8));
-            LayoutParams row = new LayoutParams(-1, -2);
-            row.topMargin = dp(compact ? 4 : i == 0 ? 16 : 10);
-            controls.addView(button, row);
+        Bitmap escort = BitmapFactory.decodeResource(getResources(), R.drawable.mob);
+        for (int i = 0; i < escorts.length; i++) {
+            escorts[i] = sprite(escort);
+            escorts[i].setRotation(24f);
         }
-        addView(controls, new LayoutParams(-1, -2));
-        addPanel(hero, volume, false);
-        heroFloat = hover(hero, -1);
-        bossFloat = hover(boss, 1);
-    }
-
-    private int dp(int value) { return Math.round(value * getResources().getDisplayMetrics().density); }
-
-    private GradientDrawable panel(int left, int right, int border) {
-        GradientDrawable shape = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{left, right});
-        shape.setCornerRadius(dp(12));
-        shape.setStroke(dp(1), border);
-        return shape;
-    }
-
-    private void styleDifficulty(RadioGroup group) {
-        group.setBackground(panel(0xFF071326, 0xFF071326, 0xFF254667));
-        group.setPadding(dp(4), dp(4), dp(4), dp(4));
-        int checked = android.R.attr.state_checked;
-        for (int i = 0; i < group.getChildCount(); i++) {
-            RadioButton choice = (RadioButton) group.getChildAt(i);
-            choice.setButtonDrawable(null);
-            choice.setGravity(Gravity.CENTER);
-            choice.setPadding(0, 0, 0, 0);
-            choice.setMinHeight(dp(48));
-            choice.setLayoutParams(new RadioGroup.LayoutParams(0, -2, 1));
-            choice.setTextColor(new ColorStateList(new int[][]{{checked}, {}}, new int[]{CYAN, 0xFFABC1DB}));
-            StateListDrawable tabs = new StateListDrawable();
-            tabs.addState(new int[]{checked}, panel(0xFF154275, 0xFF103058, 0xFF37BEEE));
-            choice.setBackground(tabs);
+        boss = plane(R.drawable.title_boss);
+        modes = new LinearLayout(context);
+        modes.setOrientation(LinearLayout.VERTICAL);
+        for (Option choice : choices) {
+            modes.addView(choice, new LinearLayout.LayoutParams(-1, 0, 1));
         }
+        addView(modes);
+        addView(settings);
     }
 
     private ImageView plane(int resource) {
         BitmapFactory.Options options = new BitmapFactory.Options();
-        options.inSampleSize = 2;
+        options.inSampleSize = 8;
+        return sprite(BitmapFactory.decodeResource(getResources(), resource, options));
+    }
+
+    private ImageView sprite(Bitmap bitmap) {
         ImageView image = new ImageView(getContext());
-        image.setImageBitmap(BitmapFactory.decodeResource(getResources(), resource, options));
+        BitmapDrawable drawable = new BitmapDrawable(getResources(), bitmap);
+        drawable.setFilterBitmap(false);
+        image.setImageDrawable(drawable);
         image.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        image.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        addView(image);
         return image;
     }
 
-    private void addPanel(ImageView plane, LinearLayout labels, boolean top) {
-        LinearLayout row = new LinearLayout(getContext());
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(8), dp(5), dp(8), dp(5));
-        row.addView(labels, new LayoutParams(0, -2, 0.48f));
-        row.addView(plane, top ? 1 : 0, new LayoutParams(0, -1, 0.52f));
-        addView(row, new LayoutParams(-1, dp(compact ? 96 : 144), 1));
+    private int dp(int n) { return Math.round(n * getResources().getDisplayMetrics().density); }
+
+    private static int exact(int pixels) { return MeasureSpec.makeMeasureSpec(pixels, MeasureSpec.EXACTLY); }
+
+    @Override protected void onMeasure(int widthSpec, int heightSpec) {
+        int w = MeasureSpec.getSize(widthSpec);
+        int h = Math.max(MeasureSpec.getSize(heightSpec), Math.max(dp(540), Math.round(w * 1.48f)));
+        setMeasuredDimension(w, resolveSize(h, heightSpec));
+        h = getMeasuredHeight();
+        int size = Math.min((int) (w * .45f), (int) (h * .29f));
+        hero.measure(exact(size), exact(size));
+        int bossSize = (int) (w * .535f);
+        boss.measure(exact(bossSize), exact(bossSize));
+        int escortSize = (int) (w * .145f);
+        for (ImageView escort : escorts) escort.measure(exact(escortSize), exact(escortSize));
+        logo.measure(exact((int) (w * .44f)), exact((int) (h * .27f)));
+        modes.measure(exact((int) (w * .555f)), exact(Math.max(dp(48) * 4, (int) (h * .27f))));
+        settings.measure(exact((int) (w * .45f)), MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
     }
 
-    @Override protected void onSizeChanged(int w, int h, int oldW, int oldH) {
-        super.onSizeChanged(w, h, oldW, oldH);
-        sky.setShader(new LinearGradient(0, 0, w, h,
-                new int[]{0xFF071128, 0xFF123965, 0xFF061226, 0xFF0B3560, 0xFF061224},
-                null, Shader.TileMode.CLAMP));
-    }
-
-    @Override protected void onDraw(Canvas canvas) {
-        canvas.drawPaint(sky);
-        stars.setSeed(42);
-        Paint p = starPaint;
-        for (int i = 0; i < 160; i++) {
-            float x = stars.nextFloat() * getWidth(), y = stars.nextFloat() * getHeight();
-            p.setColor(i % 5 == 0 ? 0xAAADDCFF : 0x557EB4E8);
-            canvas.drawCircle(x, y, (0.25f + stars.nextFloat()) * dp(1), p);
-            if (i % 11 == 0) canvas.drawLine(x, y, x + dp(22), y - dp(28), p);
-        }
-    }
-
-    private ObjectAnimator hover(ImageView plane, int direction) {
-        ObjectAnimator animation = ObjectAnimator.ofFloat(plane, TRANSLATION_Y, 0, direction * dp(6));
-        animation.setDuration(1800);
-        animation.setRepeatMode(ValueAnimator.REVERSE);
-        animation.setRepeatCount(ValueAnimator.INFINITE);
-        return animation;
-    }
-
-    private void fly(ImageView plane, int side, ObjectAnimator hover) {
-        plane.setTranslationX(side * plane.getWidth());
-        plane.setTranslationY(-side * plane.getHeight());
-        plane.animate().translationX(0).translationY(0).setDuration(720)
-                .setInterpolator(new OvershootInterpolator(1.15f)).withEndAction(hover::start).start();
+    private static void place(View child, int x, int y) {
+        child.layout(x, y, x + child.getMeasuredWidth(), y + child.getMeasuredHeight());
     }
 
     @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
-        super.onLayout(changed, l, t, r, b);
-        if (entered || getWidth() == 0) return;
+        int w = getWidth(), h = getHeight();
+        place(logo, (int) (.019f * w), (int) (.04f * h));
+        place(boss, w - boss.getMeasuredWidth() - (int) (.012f * w), (int) (.115f * h));
+        // A shallow V behind the boss, with enough clearance for the tilted wings.
+        place(escorts[0], (int) (.475f * w), (int) (.082f * h));
+        place(escorts[1], (int) (.62f * w), (int) (.012f * h));
+        place(escorts[2], (int) (.817f * w), (int) (.03f * h));
+        place(hero, (int) (.018f * w), (int) (.925f * h) - hero.getMeasuredHeight());
+        place(modes, (int) (.015f * w), (int) (.33f * h));
+        place(settings, (int) (.525f * w), (int) (.785f * h) - settings.getMeasuredHeight() / 2);
+        if (entered || w == 0) return;
         entered = true;
         if (Build.VERSION.SDK_INT >= 26 && !ValueAnimator.areAnimatorsEnabled()) return;
-        fly(hero, -1, heroFloat);
-        fly(boss, 1, bossFloat);
-        fade(title, 120);
-        fade(controls, 220);
-        fade(volume, 280);
+        startFlight();
+        fade(logo, 120);
+        fade(modes, 220);
+        fade(settings, 280);
+    }
+
+    @Override protected void onDraw(Canvas canvas) {
+        canvas.drawColor(0xFF03051A);
+        stars.setSeed(42);
+        int unit = Math.max(1, getWidth() / 200);
+        for (int i = 0; i < 165; i++) {
+            int x = stars.nextInt(getWidth()), y = stars.nextInt(getHeight());
+            paint.setColor(i % 4 == 0 ? 0xFF95BCF3 : 0xFF394874);
+            canvas.drawRect(x, y, x + unit, y + unit, paint);
+            if (i % 13 == 0) {
+                paint.setColor(i % 3 == 0 ? GOLD : i % 3 == 1 ? 0xFFFF698F : 0xFF86F4FF);
+                canvas.drawRect(x - 2 * unit, y, x + 3 * unit, y + unit, paint);
+                canvas.drawRect(x, y - 2 * unit, x + unit, y + 3 * unit, paint);
+            }
+        }
+        // Children are drawn after this background, so shots never cover a menu label.
+        ArcadeArt.drawShots(canvas, hero, boss);
+    }
+
+    private void startFlight() {
+        // Drive all five planes from the same clock. Only their translations change.
+        ValueAnimator entry = ValueAnimator.ofFloat(0, 1);
+        entry.setDuration(720);
+        entry.setInterpolator(new OvershootInterpolator(1.15f));
+        entry.addUpdateListener(a -> {
+            float remaining = 1 - a.getAnimatedFraction();
+            positionFleet(getWidth() * .6f * remaining, -getHeight() * .4f * remaining);
+        });
+        ValueAnimator hover = ValueAnimator.ofFloat(0, 1);
+        hover.setDuration(1700);
+        hover.setRepeatCount(ValueAnimator.INFINITE);
+        hover.setRepeatMode(ValueAnimator.REVERSE);
+        int amplitude = dp(6);
+        hover.addUpdateListener(a -> positionFleet(0, amplitude * a.getAnimatedFraction()));
+        flight.playSequentially(entry, hover);
+        flight.start();
+        if (getWindowVisibility() != VISIBLE) flight.pause();
+    }
+
+    private void positionFleet(float x, float y) {
+        hero.setTranslationX(-x);
+        hero.setTranslationY(-y);
+        boss.setTranslationX(x);
+        boss.setTranslationY(y);
+        for (ImageView escort : escorts) {
+            escort.setTranslationX(x);
+            escort.setTranslationY(y);
+        }
+    }
+
+    @Override protected void onWindowVisibilityChanged(int visibility) {
+        super.onWindowVisibilityChanged(visibility);
+        if (!entered) return;
+        if (visibility == VISIBLE) flight.resume();
+        else flight.pause();
     }
 
     private void fade(View view, long delay) {
@@ -196,23 +172,39 @@ final class TitleMenu extends LinearLayout {
         view.animate().alpha(1).setStartDelay(delay).setDuration(340).start();
     }
 
-    @Override protected void onWindowVisibilityChanged(int visibility) {
-        super.onWindowVisibilityChanged(visibility);
-        if (!entered) return;
-        if (visibility == VISIBLE) {
-            heroFloat.resume();
-            bossFloat.resume();
-        } else {
-            heroFloat.pause();
-            bossFloat.pause();
-        }
+    @Override protected void onDetachedFromWindow() {
+        flight.cancel();
+        entered = false;
+        super.onDetachedFromWindow();
     }
 
-    @Override protected void onDetachedFromWindow() {
-        hero.animate().cancel();
-        boss.animate().cancel();
-        heroFloat.cancel();
-        bossFloat.cancel();
-        super.onDetachedFromWindow();
+    /** Real buttons retain their accessible text and click behavior. */
+    static final class Option extends AppCompatButton {
+        private final Paint ink = new Paint(0);
+        private final Bitmap label;
+
+        Option(Context context, String text) {
+            super(context);
+            setText(text);
+            setBackground(null);
+            setStateListAnimator(null);
+            setElevation(0);
+            label = ArcadeArt.letters(text, 18);
+        }
+
+        @Override protected void onDraw(Canvas canvas) {
+            float scale = Math.min(getWidth() / 111f, getHeight() / 24f);
+            canvas.translate(0, (getHeight() - label.getHeight() * scale) / 2);
+            canvas.scale(scale, scale);
+            ink.setColor(Color.BLACK);
+            int y = isPressed() ? 1 : 0;
+            // One pixel of outline keeps the text legible over bright projectiles.
+            canvas.drawBitmap(label, 8, y, ink);
+            canvas.drawBitmap(label, 10, y, ink);
+            canvas.drawBitmap(label, 9, y - 1, ink);
+            canvas.drawBitmap(label, 9, y + 1, ink);
+            ink.setColor(isPressed() || isFocused() ? GOLD : IVORY);
+            canvas.drawBitmap(label, 9, y, ink);
+        }
     }
 }
