@@ -114,7 +114,11 @@ public final class MainActivity extends AppCompatActivity {
         ArcadeSettings.Label difficulty = new ArcadeSettings.Label(this, "难度", ArcadeSettings.IVORY);
         difficulty.setValue(names[selectedDifficulty]);
         difficulty.setFocusable(true);
-        difficulty.setOnClickListener(v -> showDifficulty(names, difficulty));
+        difficulty.setOnClickListener(v -> {
+            selectedDifficulty = (selectedDifficulty + 1) % names.length;
+            difficulty.setValue(names[selectedDifficulty]);
+            getPreferences(MODE_PRIVATE).edit().putInt("difficulty", selectedDifficulty).apply();
+        });
         settings.addView(difficulty, new LinearLayout.LayoutParams(-1, dp(48)));
         addVolumeControl(settings);
         TitleMenu menu = new TitleMenu(this, settings, start, hex, online, board);
@@ -133,25 +137,6 @@ public final class MainActivity extends AppCompatActivity {
         rule.setBackgroundColor(0xFF394874);
         panel.addView(rule, new LinearLayout.LayoutParams(-1, dp(2)));
         return panel;
-    }
-
-    private void showDifficulty(String[] names, ArcadeSettings.Label difficulty) {
-        LinearLayout panel = settingsPanel("选择难度");
-        for (int i = 0; i < names.length; i++) {
-            int level = i;
-            ArcadeSettings.Label item = new ArcadeSettings.Label(this, names[i],
-                    i == selectedDifficulty ? ArcadeSettings.GOLD : ArcadeSettings.IVORY);
-            item.setSelected(i == selectedDifficulty);
-            item.setFocusable(true);
-            item.setOnClickListener(v -> {
-                selectedDifficulty = level;
-                getPreferences(MODE_PRIVATE).edit().putInt("difficulty", level).apply();
-                difficulty.setValue(names[level]);
-                dismissDialog();
-            });
-            panel.addView(item, new LinearLayout.LayoutParams(-1, dp(52)));
-        }
-        dialog = new AlertDialog.Builder(this).setView(panel).show();
     }
 
     private void addVolumeControl(LinearLayout parent) {
@@ -355,20 +340,28 @@ public final class MainActivity extends AppCompatActivity {
         List<HexUpgrade> choices = battle.hexChoices();
         if (choices.isEmpty()) return;
         audio.pause();
-        String[] items = new String[choices.size()];
-        for (int i = 0; i < items.length; i++) {
-            HexUpgrade upgrade = choices.get(i);
-            items[i] = upgrade.title + "\n" + upgrade.description;
+        ArcadePanel deck = new ArcadePanel(this);
+        deck.setWillNotDraw(true); // Keep the battlefield visible between cards.
+        deck.setPadding(dp(16), dp(12), dp(16), dp(12));
+        deck.heading("选择海克斯");
+        for (HexUpgrade upgrade : choices) {
+            HexCard card = new HexCard(this, upgrade);
+            card.setOnClickListener(v -> {
+                if (gameView != battle || !battle.chooseHex(upgrade)) return;
+                dismissDialog();
+                if (foreground) audio.resume();
+            });
+            LinearLayout.LayoutParams row = new LinearLayout.LayoutParams(-1, -2);
+            row.topMargin = dp(12);
+            deck.addView(card, row);
         }
-        dialog = new AlertDialog.Builder(this).setTitle("第一波结束 · 选择海克斯")
-                .setItems(items, (selection, index) -> {
-                    if (gameView != battle || !battle.chooseHex(choices.get(index))) return;
-                    dialog = null;
-                    if (foreground) audio.resume();
-                })
-                .setNegativeButton("结束本局", (selection, which) -> showMenu())
-                .setCancelable(false).create();
-        dialog.show();
+        showResult(deck);
+        android.view.Window window = dialog.getWindow();
+        if (window != null) {
+            window.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT));
+            window.setDimAmount(0f); // BaseGame already darkens the paused battlefield.
+            window.setLayout(Math.min(getResources().getDisplayMetrics().widthPixels, dp(520)), -2);
+        }
     }
 
     LinearLayout resultPanel(String title, Integer score) {

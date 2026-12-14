@@ -1,11 +1,10 @@
 package com.example.aircraftandroid;
 
-import android.content.res.Configuration;
+import android.graphics.drawable.ColorDrawable;
 import android.database.sqlite.SQLiteException;
 import android.os.Bundle;
 import android.util.Log;
 import android.view.Gravity;
-import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ListView;
@@ -34,63 +33,59 @@ public final class LeaderboardActivity extends AppCompatActivity {
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
-        LinearLayout page = new LinearLayout(this);
-        page.setOrientation(LinearLayout.VERTICAL);
+        ArcadePanel page = new ArcadePanel(this);
         ViewCompat.setOnApplyWindowInsetsListener(page, (view, insets) -> {
             Insets bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
             page.setPadding(bars.left + dp(16), bars.top + dp(8), bars.right + dp(16), bars.bottom + dp(8));
             return insets;
         });
 
-        Button back = new Button(this);
-        back.setText("返回");
-        back.setOnClickListener(view -> finish());
-        page.addView(back, new LinearLayout.LayoutParams(-2, -2));
-
-        TextView title = new TextView(this);
         String host = getIntent().getStringExtra("host");
         boolean cloud = host != null;
-        title.setText(cloud ? "云排行榜 · 前十名" : "排行榜 · 前十名");
-        title.setTextSize(28);
-        page.addView(title, new LinearLayout.LayoutParams(-1, -2));
-
-        TextView hint = new TextView(this);
-        hint.setText(cloud ? "联机对战 · 每位玩家保留最高分" : "点按一条成绩可删除");
-        hint.setPadding(0, dp(8), 0, dp(8));
-        page.addView(hint, new LinearLayout.LayoutParams(-1, -2));
+        page.heading(cloud ? "云排行榜" : "排行榜");
+        page.note(cloud ? "快速匹配  ·  TOP 10" : "本地成绩  ·  TOP 10");
+        page.addView(LeaderboardAdapter.header(this), new LinearLayout.LayoutParams(-1, dp(38)));
 
         FrameLayout content = new FrameLayout(this);
         page.addView(content, new LinearLayout.LayoutParams(-1, 0, 1f));
         list = new ListView(this);
+        list.setDivider(new ColorDrawable(0xFF263862));
+        list.setDividerHeight(dp(1));
+        list.setSelector(new ColorDrawable(0x443859A5));
+        list.setDrawSelectorOnTop(true);
         content.addView(list, new FrameLayout.LayoutParams(-1, -1));
         empty = new TextView(this);
         empty.setGravity(Gravity.CENTER);
+        empty.setTextColor(0xFFBBD5FF);
+        empty.setTextSize(17);
         empty.setText("正在读取成绩…");
         content.addView(empty, new FrameLayout.LayoutParams(-1, -1));
         list.setAdapter(adapter);
         list.setEmptyView(empty);
         if (!cloud) list.setOnItemClickListener((parent, row, position, id) -> confirmDelete(adapter.getItem(position)));
         setContentView(page);
-        boolean lightTheme = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
-                != Configuration.UI_MODE_NIGHT_YES;
-        WindowCompat.getInsetsController(getWindow(), page).setAppearanceLightStatusBars(lightTheme);
+        WindowCompat.getInsetsController(getWindow(), page).setAppearanceLightStatusBars(false);
+        WindowCompat.getInsetsController(getWindow(), page).setAppearanceLightNavigationBars(false);
         ViewCompat.requestApplyInsets(page);
         if (cloud) {
-            Button refresh = new Button(this);
-            refresh.setText("刷新云排行榜");
-            refresh.setOnClickListener(v -> loadCloud(host, refresh));
-            page.addView(refresh);
+            TextView refresh = page.action("刷新排名", ArcadeSettings.GOLD, v -> loadCloud(host, v));
             loadCloud(host, refresh);
-        } else updateRecords(null);
+        } else {
+            page.note("点击成绩可删除记录");
+            updateRecords(null);
+        }
+        page.action("返回菜单", ArcadeSettings.IVORY, v -> finish());
     }
 
-    private void loadCloud(String host, Button refresh) {
+    private void loadCloud(String host, android.view.View refresh) {
         refresh.setEnabled(false);
+        refresh.setAlpha(.45f);
         empty.setText("正在读取云端成绩…");
         adapter.setRecords(Collections.emptyList());
         client = new GameClient(message -> runOnUiThread(() -> {
             if (isFinishing() || isDestroyed()) return;
             refresh.setEnabled(true);
+            refresh.setAlpha(1f);
             if (message.type != Message.Type.BOARD) {
                 empty.setText("无法读取云排行榜，请检查服务器地址和网络。");
                 return;
@@ -110,12 +105,17 @@ public final class LeaderboardActivity extends AppCompatActivity {
     }
 
     private void confirmDelete(ScoreRecord record) {
-        new AlertDialog.Builder(this)
-                .setTitle("删除成绩")
-                .setMessage("删除玩家 " + record.playerId + " 的 " + record.score + " 分记录？")
-                .setNegativeButton("取消", null)
-                .setPositiveButton("删除", (dialog, which) -> updateRecords(record.playerId))
-                .show();
+        ArcadePanel panel = new ArcadePanel(this);
+        panel.setPadding(dp(20), dp(14), dp(20), dp(14));
+        panel.heading("删除成绩");
+        panel.note("玩家 " + record.playerId + "  ·  " + record.score + " 分");
+        AlertDialog confirm = new AlertDialog.Builder(this).setView(panel).create();
+        panel.action("取消", ArcadeSettings.GOLD, v -> confirm.dismiss());
+        panel.action("确认删除", 0xFFFF7586, v -> {
+            confirm.dismiss();
+            updateRecords(record.playerId);
+        });
+        confirm.show();
     }
 
     private void updateRecords(Integer deletePlayerId) {

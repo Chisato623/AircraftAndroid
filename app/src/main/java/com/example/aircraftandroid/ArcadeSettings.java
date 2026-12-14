@@ -89,7 +89,8 @@ final class ArcadeSettings {
             canvas.translate(0, (getHeight() - 20 * scale) / 2);
             canvas.scale(scale, scale);
             ink.setColor(isPressed() || isFocused() ? GOLD : color);
-            float x = length == 0 ? (getWidth() / scale - caption.getWidth()) / 2 : 0;
+            boolean centered = length == 0 && getTextAlignment() != TEXT_ALIGNMENT_VIEW_START;
+            float x = centered ? (getWidth() / scale - caption.getWidth()) / 2 : getPaddingLeft() / scale;
             canvas.drawBitmap(caption, x, 0, ink);
             if (length > 0) {
                 ink.setColor(isPressed() ? IVORY : GOLD);

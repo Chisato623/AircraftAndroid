@@ -13,6 +13,84 @@ import static org.junit.Assert.*;
 
 @RunWith(AndroidJUnit4.class)
 public class AndroidPortTest {
+    @Test public void leaderboardRebindsRecycledRows() {
+        try (ActivityScenario<LeaderboardActivity> scenario = ActivityScenario.launch(LeaderboardActivity.class)) {
+            scenario.onActivity(activity -> {
+                LeaderboardAdapter adapter = new LeaderboardAdapter();
+                adapter.setRecords(java.util.Arrays.asList(new ScoreRecord(42, 12345),
+                        new ScoreRecord(23, 900), new ScoreRecord(14, 700), new ScoreRecord(2147483647, 80)));
+                ViewGroup parent = new android.widget.ListView(activity);
+                View row = adapter.getView(0, null, parent);
+                assertNotNull(findText(row, "012345"));
+                assertSame(row, adapter.getView(3, row, parent));
+                assertNotNull(findText(row, "2147483647"));
+                assertNotNull(findText(row, "000080"));
+                assertNull(findText(row, "012345"));
+            });
+        }
+    }
+
+    @Test public void choosingCardAdvancesToNextWave() throws Exception {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            java.lang.reflect.Field field = BaseGame.class.getDeclaredField("game");
+            field.setAccessible(true);
+            java.lang.reflect.Field dialog = MainActivity.class.getDeclaredField("dialog");
+            dialog.setAccessible(true);
+            scenario.onActivity(activity -> {
+                View root = activity.getWindow().getDecorView();
+                findText(root, "海克斯模式").performClick();
+                BaseGame battle = findGame(root);
+                battle.pauseGame();
+                try {
+                    edu.hitsz.application.Game game = (edu.hitsz.application.Game) field.get(battle);
+                    // Keep the hero beyond the reach of wave one while advancing the model.
+                    game.resizeField(3200);
+                    for (int i = 0; i < 12000 / edu.hitsz.application.Game.TICK_MS; i++) game.tick();
+                    assertTrue(game.isChoosingHex());
+                    game.resizeField(768);
+                } catch (IllegalAccessException e) { throw new AssertionError(e); }
+            });
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+            scenario.onActivity(activity -> {
+                try {
+                    android.app.Dialog selection = (android.app.Dialog) dialog.get(activity);
+                    View panel = selection.getWindow().getDecorView();
+                    View first = findText(panel, "双翼交火");
+                    View second = findText(panel, "连发加速");
+                    View third = findText(panel, "充能护盾");
+                    assertTrue(first.getParent() instanceof HexCard);
+                    assertTrue(third.getParent() instanceof HexCard);
+                    assertTrue(((HexCard) second.getParent()).performClick());
+                    assertFalse(selection.isShowing());
+                    BaseGame battle = findGame(activity.getWindow().getDecorView());
+                    assertFalse(battle.isPaused());
+                    edu.hitsz.application.Game game = (edu.hitsz.application.Game) field.get(battle);
+                    assertEquals(2, game.getWaveNumber());
+                    assertEquals(edu.hitsz.application.HexUpgrade.RAPID_FIRE, game.getActiveHex());
+                } catch (IllegalAccessException e) { throw new AssertionError(e); }
+            });
+        }
+    }
+
+    @Test public void titleDifficultyCyclesAndSavesEachTap() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            scenario.onActivity(activity -> {
+                android.content.SharedPreferences prefs = activity.getPreferences(MainActivity.MODE_PRIVATE);
+                String[] labels = {"难度 简单", "难度 普通", "难度 困难"};
+                int level = prefs.getInt("difficulty", 0);
+                View root = activity.getWindow().getDecorView();
+                View row = findText(root, labels[level]);
+                assertNotNull(row);
+                for (int i = 0; i < labels.length; i++) {
+                    assertTrue(row.performClick());
+                    level = (level + 1) % labels.length;
+                    assertSame(row, findText(root, labels[level]));
+                    assertEquals(level, prefs.getInt("difficulty", -1));
+                }
+            });
+        }
+    }
+
     @Test public void classicResultShowsScoreAndSupportsRetry() throws Exception {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             java.lang.reflect.Method finish = MainActivity.class.getDeclaredMethod("showGameOver", int.class, boolean.class);

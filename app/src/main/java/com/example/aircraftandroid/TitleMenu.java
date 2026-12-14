@@ -112,11 +112,18 @@ final class TitleMenu extends ViewGroup {
     }
 
     @Override protected void onDraw(Canvas canvas) {
+        drawStars(canvas, getWidth(), getHeight(), stars, paint);
+        // Children are drawn after this background, so shots never cover a menu label.
+        ArcadeArt.drawShots(canvas, hero, boss);
+    }
+
+    static void drawStars(Canvas canvas, int width, int height, Random stars, Paint paint) {
+        if (width <= 0 || height <= 0) return;
         canvas.drawColor(0xFF03051A);
         stars.setSeed(42);
-        int unit = Math.max(1, getWidth() / 200);
+        int unit = Math.max(1, width / 200);
         for (int i = 0; i < 165; i++) {
-            int x = stars.nextInt(getWidth()), y = stars.nextInt(getHeight());
+            int x = stars.nextInt(width), y = stars.nextInt(height);
             paint.setColor(i % 4 == 0 ? 0xFF95BCF3 : 0xFF394874);
             canvas.drawRect(x, y, x + unit, y + unit, paint);
             if (i % 13 == 0) {
@@ -125,8 +132,6 @@ final class TitleMenu extends ViewGroup {
                 canvas.drawRect(x, y - 2 * unit, x + unit, y + 3 * unit, paint);
             }
         }
-        // Children are drawn after this background, so shots never cover a menu label.
-        ArcadeArt.drawShots(canvas, hero, boss);
     }
 
     private void startFlight() {
