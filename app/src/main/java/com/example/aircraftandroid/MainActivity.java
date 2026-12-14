@@ -72,12 +72,6 @@ public final class MainActivity extends AppCompatActivity {
     }
 
     private int dp(int value) { return Math.round(value * getResources().getDisplayMetrics().density); }
-    private TextView text(String value, int size, int color) {
-        TextView text = new TextView(this);
-        text.setText(value); text.setTextSize(size); text.setTextColor(color);
-        text.setGravity(Gravity.CENTER); text.setPadding(0, dp(8), 0, dp(8));
-        return text;
-    }
     private void showMenu() {
         session++;
         if (client != null) client.close();
@@ -90,18 +84,6 @@ public final class MainActivity extends AppCompatActivity {
         container.removeAllViews();
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
-        LinearLayout menu = new LinearLayout(this);
-        menu.setOrientation(LinearLayout.VERTICAL);
-        menu.setGravity(Gravity.CENTER);
-        menu.setPadding(dp(28), dp(16), dp(28), dp(16));
-        scroll.addView(menu, new ScrollView.LayoutParams(-1, -1));
-        menu.addView(text("AIRCRAFT", 34, Color.WHITE));
-        menu.addView(text("飞机大战", 24, 0xFF80D8FF));
-        ImageView hero = new ImageView(this);
-        hero.setImageBitmap(ImageManager.HERO_IMAGE);
-        hero.setContentDescription("英雄飞机");
-        hero.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        menu.addView(hero, new LinearLayout.LayoutParams(-1, dp(100)));
         RadioGroup levels = new RadioGroup(this);
         levels.setOrientation(RadioGroup.HORIZONTAL);
         levels.setGravity(Gravity.CENTER);
@@ -118,11 +100,10 @@ public final class MainActivity extends AppCompatActivity {
                 getPreferences(MODE_PRIVATE).edit().putInt("difficulty", level).apply();
             });
         }
-        menu.addView(levels);
         Button start = new Button(this);
-        start.setText("经典模式"); start.setOnClickListener(v -> startGame(false)); menu.addView(start);
+        start.setText("经典模式"); start.setOnClickListener(v -> startGame(false));
         Button hex = new Button(this);
-        hex.setText("海克斯模式"); hex.setOnClickListener(v -> startGame(true)); menu.addView(hex);
+        hex.setText("海克斯模式"); hex.setOnClickListener(v -> startGame(true));
         Button online = new Button(this);
         online.setText("联机对战 · 云排行榜");
         online.setOnClickListener(v -> {
@@ -130,10 +111,13 @@ public final class MainActivity extends AppCompatActivity {
                 networkPermission.launch(android.Manifest.permission.ACCESS_LOCAL_NETWORK);
             else showLobby();
         });
-        menu.addView(online);
         Button board = new Button(this);
-        board.setText("排行榜"); board.setOnClickListener(v -> showLeaderboard()); menu.addView(board);
-        addVolumeControl(menu, true);
+        board.setText("排行榜"); board.setOnClickListener(v -> showLeaderboard());
+        LinearLayout volume = new LinearLayout(this);
+        volume.setOrientation(LinearLayout.VERTICAL);
+        addVolumeControl(volume, true);
+        TitleMenu menu = new TitleMenu(this, levels, volume, start, hex, online, board);
+        scroll.addView(menu, new ScrollView.LayoutParams(-1, -2));
         container.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
     }
 
@@ -148,6 +132,12 @@ public final class MainActivity extends AppCompatActivity {
         SeekBar volume = new SeekBar(parent.getContext());
         volume.setContentDescription("游戏音量");
         volume.setMax(MAX_VOLUME_PERCENT);
+        if (useMenuColors) {
+            android.content.res.ColorStateList tint = android.content.res.ColorStateList.valueOf(0xFF70E9FF);
+            volume.setProgressTintList(tint);
+            volume.setThumbTintList(tint);
+            volume.setMinimumHeight(dp(48));
+        }
         volume.setProgress(percent);
         volume.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar bar, int value, boolean fromUser) {
