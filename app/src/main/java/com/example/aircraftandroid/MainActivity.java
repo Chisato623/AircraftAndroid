@@ -20,6 +20,10 @@ import androidx.core.view.WindowInsetsCompat;
 import edu.hitsz.application.HexUpgrade;
 import edu.hitsz.application.ImageManager;
 import java.util.List;
+import edu.hitsz.net.GameClient;
+import edu.hitsz.net.Message;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 
 public final class MainActivity extends AppCompatActivity {
     private static final String VOLUME_PREFERENCE = "volume_percent";
@@ -30,6 +34,14 @@ public final class MainActivity extends AppCompatActivity {
     private AlertDialog dialog;
     private boolean foreground;
     private int selectedDifficulty;
+    private GameClient client;
+    private int session, rivalId, rivalScore, secondsLeft;
+    private boolean rivalFinished;
+    private final ActivityResultLauncher<String> networkPermission = registerForActivityResult(
+            new ActivityResultContracts.RequestPermission(), granted -> {
+                if (granted) showLobby();
+                else Toast.makeText(this, "连接局域网服务器需要本地网络权限", Toast.LENGTH_LONG).show();
+            });
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -67,6 +79,9 @@ public final class MainActivity extends AppCompatActivity {
         return text;
     }
     private void showMenu() {
+        session++;
+        if (client != null) client.close();
+        client = null;
         dismissDialog();
         if (gameView != null) gameView.deactivate();
         gameView = null;
@@ -108,6 +123,14 @@ public final class MainActivity extends AppCompatActivity {
         start.setText("经典模式"); start.setOnClickListener(v -> startGame(false)); menu.addView(start);
         Button hex = new Button(this);
         hex.setText("海克斯模式"); hex.setOnClickListener(v -> startGame(true)); menu.addView(hex);
+        Button online = new Button(this);
+        online.setText("联机对战 · 云排行榜");
+        online.setOnClickListener(v -> {
+            if (android.os.Build.VERSION.SDK_INT >= 37)
+                networkPermission.launch(android.Manifest.permission.ACCESS_LOCAL_NETWORK);
+            else showLobby();
+        });
+        menu.addView(online);
         Button board = new Button(this);
         board.setText("排行榜"); board.setOnClickListener(v -> showLeaderboard()); menu.addView(board);
         addVolumeControl(menu, true);
@@ -142,11 +165,109 @@ public final class MainActivity extends AppCompatActivity {
         parent.addView(volume, new LinearLayout.LayoutParams(-1, -2));
     }
 
+    private void showLobby() {
+        AlertDialog.Builder builder = new AlertDialog.Builder(this);
+        LinearLayout form = new LinearLayout(builder.getContext());
+        form.setOrientation(LinearLayout.VERTICAL);
+        form.setPadding(dp(24), dp(8), dp(24), 0);
+        EditText host = new EditText(form.getContext());
+        host.setHint("服务器 IP 或主机名");
+        host.setSingleLine();
+        host.setText(getPreferences(MODE_PRIVATE).getString("host", "10.0.2.2"));
+        EditText id = new EditText(form.getContext());
+        id.setHint("数字玩家 ID");
+        id.setInputType(InputType.TYPE_CLASS_NUMBER);
+        id.setText(getPreferences(MODE_PRIVATE).getString("player_id", ""));
+        form.addView(host);
+        form.addView(id);
+        AlertDialog lobby = builder.setTitle("双人积分赛")
+                .setMessage("普通难度 · 180 秒 · 阵亡后锁分\n退出或切到后台将取消对局。\n服务器端口 " + Message.PORT)
+                .setView(form).setPositiveButton("开始匹配", null)
+                .setNeutralButton("云排行榜", null).setNegativeButton("返回", null).create();
+        dialog = lobby;
+        lobby.show();
+        View.OnClickListener connect = button -> {
+            String address = host.getText().toString().trim();
+            if (address.isEmpty()) { host.setError("请输入服务器地址"); return; }
+            getPreferences(MODE_PRIVATE).edit().putString("host", address).apply();
+            if (button == lobby.getButton(AlertDialog.BUTTON_NEUTRAL)) {
+                dismissDialog();
+                startActivity(new Intent(this, LeaderboardActivity.class).putExtra("host", address));
+                return;
+            }
+            try {
+                int player = Integer.parseInt(id.getText().toString().trim());
+                if (player < 0) throw new NumberFormatException();
+                getPreferences(MODE_PRIVATE).edit().putString("player_id", String.valueOf(player)).apply();
+                match(address, player);
+            } catch (NumberFormatException e) { id.setError("请输入 0 至 2147483647 的数字 ID"); }
+        };
+        lobby.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(connect);
+        lobby.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(connect);
+    }
+
+    private void match(String host, int player) {
+        dismissDialog();
+        dialog = new AlertDialog.Builder(this).setTitle("玩家 " + player)
+                .setMessage("正在连接服务器…").setCancelable(false)
+                .setNegativeButton("取消匹配", (d, w) -> showMenu()).show();
+        int current = ++session;
+        client = new GameClient(event -> runOnUiThread(() -> {
+            if (current == session && !isFinishing() && !isDestroyed()) handleNetwork(event);
+        }));
+        client.start(host, Message.PORT, new Message(Message.Type.JOIN, player));
+    }
+
+    private void handleNetwork(Message event) {
+        switch (event.type) {
+            case WAIT: dialog.setMessage("连接成功，正在等待另一位玩家…"); return;
+            case START:
+                rivalId = event.get(0);
+                secondsLeft = event.get(1);
+                rivalScore = 0;
+                rivalFinished = false;
+                startGame(false);
+                break;
+            case SCORE: case FINISH:
+                rivalScore = event.get(0);
+                rivalFinished = event.type == Message.Type.FINISH;
+                break;
+            case CLOCK: secondsLeft = event.get(0); break;
+            case RESULT:
+                int mine = event.get(0), theirs = event.get(1);
+                endMatch(mine == theirs ? "平局" : mine > theirs ? "胜利" : "惜败",
+                        "我方 " + mine + " 分  ·  对手 " + theirs + " 分\n已更新云排行榜");
+                return;
+            case DUPLICATE: endMatch("匹配失败", "该玩家 ID 已在线，请使用不同的 ID。"); return;
+            case LEFT: endMatch("对手已离线", "本局取消，成绩不计入云排行榜。"); return;
+            default: endMatch("联机失败", "请检查服务器地址、网络和服务端运行状态。"); return;
+        }
+        if (gameView == null) return;
+        String rival = "对手 " + rivalId + " · " + rivalScore + " 分";
+        String clock = "剩余 " + secondsLeft + " 秒" + (rivalFinished ? " · 对手已阵亡" : "");
+        gameView.updateMatch(rival, clock);
+        if (gameView.isOver() && dialog != null) dialog.setMessage(rival + "\n" + clock);
+    }
+
+    private void endMatch(String title, String message) {
+        session++;
+        client.close();
+        dismissDialog();
+        audio.stopMusic();
+        if (gameView != null) gameView.pauseGame();
+        dialog = new AlertDialog.Builder(this).setTitle(title).setMessage(message)
+                .setCancelable(false).setPositiveButton("返回菜单", (d, w) -> showMenu()).show();
+    }
+
     private void startGame(boolean hexMode) {
         dismissDialog();
         if (gameView != null) gameView.deactivate();
-        gameView = new BaseGame(this, selectedDifficulty, hexMode, audio.soundEffects(),
-                audio::music, score -> showGameOver(score, hexMode), this::showPause, this::showHexChoice);
+        int current = session;
+        gameView = new BaseGame(this, client == null ? selectedDifficulty : 1, hexMode, audio.soundEffects(),
+                audio::music, score -> {
+                    if (current == session) showGameOver(score, hexMode);
+                }, this::showPause, this::showHexChoice);
+        if (client != null) gameView.setOnline(client::updateScore);
         container.removeAllViews();
         container.addView(gameView, new FrameLayout.LayoutParams(-1, -1));
         if (foreground) { audio.resume(); gameView.activate(); }
@@ -154,6 +275,14 @@ public final class MainActivity extends AppCompatActivity {
     }
     private void showPause() {
         if (gameView == null || gameView.isOver()) return;
+        if (client != null) {
+            if (dialog == null || !dialog.isShowing()) {
+                dialog = new AlertDialog.Builder(this).setTitle("退出联机对战？")
+                        .setMessage("对战仍在继续。退出后双方都不会记录本局成绩。")
+                        .setNegativeButton("继续", null).setPositiveButton("退出", (d, w) -> showMenu()).show();
+            }
+            return;
+        }
         if (!gameView.hexChoices().isEmpty()) {
             showHexChoice();
             return;
@@ -198,6 +327,14 @@ public final class MainActivity extends AppCompatActivity {
 
     private void showGameOver(int score, boolean hexMode) {
         audio.stopMusic();
+        if (client != null) {
+            client.finish(score);
+            dismissDialog();
+            dialog = new AlertDialog.Builder(this).setTitle("已阵亡 · 得分 " + score)
+                    .setMessage("对手 " + rivalScore + " 分 · 等待结算")
+                    .setNegativeButton("放弃本局", (d, w) -> showMenu()).setCancelable(false).show();
+            return;
+        }
         if (hexMode) {
             boolean cleared = gameView != null && gameView.isHexRunCleared();
             dialog = new AlertDialog.Builder(this)
@@ -269,6 +406,7 @@ public final class MainActivity extends AppCompatActivity {
     }
     @Override protected void onPause() {
         foreground = false;
+        if (client != null) showMenu();
         if (gameView != null) gameView.deactivate();
         audio.pause();
         super.onPause();
@@ -278,6 +416,8 @@ public final class MainActivity extends AppCompatActivity {
         super.onSaveInstanceState(state);
     }
     @Override protected void onDestroy() {
+        session++;
+        if (client != null) client.close();
         dismissDialog();
         if (gameView != null) gameView.deactivate();
         audio.release();

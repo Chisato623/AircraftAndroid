@@ -1,6 +1,8 @@
 package com.example.aircraftandroid;
 
 import android.content.Context;
+import android.content.res.Resources;
+import androidx.annotation.WorkerThread;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
@@ -34,6 +36,8 @@ final class BaseGame extends SurfaceView implements SurfaceHolder.Callback, Runn
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final RectF destination = new RectF();
     private final int difficulty;
+    private final SurfaceHolder renderHolder;
+    private final Resources resources;
     private final Game game;
     private final Runnable pauseRequested;
     private float scale = 1, offsetX, offsetY, touchX, touchY;
@@ -43,6 +47,20 @@ final class BaseGame extends SurfaceView implements SurfaceHolder.Callback, Runn
     private volatile String ramLabel = "RAM: --";
     private int displayedScore, displayedHp, displayedWave, displayedSeconds;
     private String scoreLabel, hpLabel, waveLabel;
+    private IntConsumer publishScore;
+    private String rivalLabel, timeLabel;
+
+    void setOnline(IntConsumer publishScore) {
+        synchronized (stateLock) { this.publishScore = publishScore; }
+    }
+
+    void updateMatch(String rival, String time) {
+        synchronized (stateLock) {
+            rivalLabel = rival;
+            timeLabel = time;
+            requestFrame();
+        }
+    }
 
     BaseGame(Context context, int difficulty, boolean hexMode, MySoundPool sounds, Consumer<Boolean> bossMusic,
              IntConsumer gameOver, Runnable pauseRequested, Runnable hexChoiceReady) {
@@ -58,7 +76,9 @@ final class BaseGame extends SurfaceView implements SurfaceHolder.Callback, Runn
         setContentDescription("飞机大战：拖动手指移动飞机，自动射击。右上角暂停。");
         setFocusable(true);
         setKeepScreenOn(true);
-        getHolder().addCallback(this);
+        resources = context.getResources();
+        renderHolder = getHolder();
+        renderHolder.addCallback(this);
     }
 
     private void onUi(Runnable action) {
@@ -103,7 +123,11 @@ final class BaseGame extends SurfaceView implements SurfaceHolder.Callback, Runn
     void deactivate() {
         synchronized (stateLock) {
             foreground = false;
-            pauseGame();
+            paused = true;
+            pointerId = -1;
+            // Detaching a surface must not enqueue a final hardware frame.
+            redraw = false;
+            stateLock.notifyAll();
         }
     }
 
@@ -165,9 +189,10 @@ final class BaseGame extends SurfaceView implements SurfaceHolder.Callback, Runn
         if (interrupted) Thread.currentThread().interrupt();
     }
 
+    @WorkerThread
     @Override public void run() {
-        SurfaceHolder holder = getHolder();
-        Bitmap background = ImageManager.loadBackground(getResources(), difficulty);
+        SurfaceHolder holder = renderHolder;
+        Bitmap background = ImageManager.loadBackground(resources, difficulty);
         long nextTick = 0, nextFrame = 0, lastTick = 0;
         boolean wasPlaying = false, hasTick = false;
         boolean hardwareCanvas = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O;
@@ -195,6 +220,7 @@ final class BaseGame extends SurfaceView implements SurfaceHolder.Callback, Runn
                     }
                     if (playing && now >= nextTick) {
                         game.tick();
+                        if (publishScore != null) publishScore.accept(game.getScore());
                         lastTick = now;
                         hasTick = true;
                         nextTick = Math.max(nextTick + TICK_NANOS, now);
@@ -312,7 +338,12 @@ final class BaseGame extends SurfaceView implements SurfaceHolder.Callback, Runn
         paint.setFakeBoldText(false);
         paint.setTextSize(16);
         canvas.drawText(hpLabel, 14, 47, paint);
-        if (displayedWave > 0) {
+        if (rivalLabel != null) {
+            paint.setColor(0xFF80D8FF);
+            canvas.drawText(rivalLabel, 155, 25, paint);
+            canvas.drawText(timeLabel, 155, 47, paint);
+            paint.setColor(Color.WHITE);
+        } else if (displayedWave > 0) {
             canvas.drawText(waveLabel, 170, 25, paint);
             if (game.hasShield()) canvas.drawText(game.isShieldReady() ? "护盾就绪" : "护盾充能中", 170, 47, paint);
         }
@@ -321,7 +352,7 @@ final class BaseGame extends SurfaceView implements SurfaceHolder.Callback, Runn
         canvas.drawText(fpsLabel, 498, 16, paint);
         canvas.drawText(ramLabel, 498, 33, paint);
         paint.setTextSize(16);
-        canvas.drawText("暂停", 498, 51, paint);
+        canvas.drawText(publishScore == null ? "暂停" : "退出", 498, 51, paint);
         paint.setTextAlign(Paint.Align.LEFT);
         if ((paused || game.isChoosingHex()) && !game.isOver()) {
             paint.setColor(0x88000000);

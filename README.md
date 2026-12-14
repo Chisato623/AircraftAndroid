@@ -1,6 +1,6 @@
 # AircraftWar
 
-Android Studio 项目包含 `app`（Android）和 `desktop`（原 Java 桌面游戏）两个模块。
+Android Studio 项目包含 `app`（Android）、`desktop`（原 Java 桌面游戏）、`protocol`（共享 TCP 协议与客户端）和 `server`（Java 对战服务器）四个模块。
 执行 Gradle Sync 后，可在 Project 视图中浏览 `desktop` 引用的 `src/edu/hitsz` 源码。
 桌面模块直接使用现有源码目录，避免维护两份 Java 代码；可通过 `:desktop:run` 启动。
 Android 游戏图片存放在 `app/src/main/res/drawable`，由 `BitmapFactory.decodeResource()` 加载。音频存放在 `app/src/main/assets/videos`。
@@ -25,6 +25,18 @@ Gradle Wrapper 已将依赖缓存、Gradle 分发包及自动下载的 JDK 固�
 连接设备后可运行 `gradlew.bat :app:connectedDebugAndroidTest`，验证碰撞、道具、重开、排行榜与后台恢复行为。
 也可先构建 `:app:assembleDebugAndroidTest`，安装生成的测试 APK，然后用
 `adb shell am instrument -w com.example.aircraftandroid.test/androidx.test.runner.AndroidJUnitRunner` 直接运行设备测试。
+
+## 实验五 · 双人积分赛与云排行榜
+
+1. 在项目根目录使用 JDK 21 或更新版本运行 `./gradlew :server:run`（Windows 使用 `.\gradlew.bat :server:run`）。看到端口 9527 的监听提示后，保持终端运行。Android 客户端和协议模块仍使用 Java 11 语法。
+2. 在两个客户端点击「联机对战 · 云排行榜」。Android 17 及以上按提示允许本地网络访问。Android Studio 模拟器用默认地址 `10.0.2.2`，同一局域网的真机填写服务器电脑的局域网 IPv4 地址，不带端口。确保两端能访问该主机的 TCP 9527。
+3. 输入不同的数字 ID，分别点击「开始匹配」。服务器按加入顺序两两配对，双方使用普通难度。顶部显示自己和对手的实时得分、剩余时间。各自独立生成敌人。
+4. 每局 180 秒，阵亡后锁定成绩并等待另一方。双方阵亡时提前结算。服务器按截止前收到的最新分数判定胜负，同分为平局。退出、切入后台或连接中断会取消未完成对局，双方都不入榜。
+5. 在联机大厅点击「云排行榜」即可查询，无需输入 ID。服务器在工作目录的 `data/top10.bin` 保存前十名（Gradle 启动时位于 `server/data/`），同 ID 取最高分，同分按 ID 升序。单机「排行榜」仍使用设备 SQLite。
+
+所有网络功能使用同一套 TCP 二进制协议。每条连接处理一场比赛或一次榜单查询。消息由 4 字节大端长度、1 字节类型及定长整数构成，长度不含长度字段。客户端每 100 毫秒检查分数变化，每 2 秒心跳，读取超时为 10 秒。服务器按连接使用 Java 21 虚拟线程，配对与结算由服务器统一处理。
+
+本版本适合可信局域网课程演示。数字 ID 未做身份验证，服务器信任客户端上报的分数，连接未加密，不宜直接暴露到公网。运行 `.\gradlew.bat :server:test` 可在本机临时端口执行双客户端测试，无需手动启动服务。
 
 ## 这是一个用Java开发的简单的飞机大战游戏，在课程要求基础上，我额外实现了：
 - 冻结，炸弹道具的效果

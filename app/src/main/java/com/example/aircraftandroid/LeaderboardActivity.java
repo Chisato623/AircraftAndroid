@@ -20,11 +20,16 @@ import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 
 import java.util.List;
+import java.util.ArrayList;
+import java.util.Collections;
+import edu.hitsz.net.GameClient;
+import edu.hitsz.net.Message;
 
 public final class LeaderboardActivity extends AppCompatActivity {
     private final LeaderboardAdapter adapter = new LeaderboardAdapter();
     private ListView list;
     private TextView empty;
+    private GameClient client;
 
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -43,12 +48,14 @@ public final class LeaderboardActivity extends AppCompatActivity {
         page.addView(back, new LinearLayout.LayoutParams(-2, -2));
 
         TextView title = new TextView(this);
-        title.setText("排行榜 · 前十名");
+        String host = getIntent().getStringExtra("host");
+        boolean cloud = host != null;
+        title.setText(cloud ? "云排行榜 · 前十名" : "排行榜 · 前十名");
         title.setTextSize(28);
         page.addView(title, new LinearLayout.LayoutParams(-1, -2));
 
         TextView hint = new TextView(this);
-        hint.setText("点按一条成绩可删除");
+        hint.setText(cloud ? "联机对战 · 每位玩家保留最高分" : "点按一条成绩可删除");
         hint.setPadding(0, dp(8), 0, dp(8));
         page.addView(hint, new LinearLayout.LayoutParams(-1, -2));
 
@@ -62,13 +69,44 @@ public final class LeaderboardActivity extends AppCompatActivity {
         content.addView(empty, new FrameLayout.LayoutParams(-1, -1));
         list.setAdapter(adapter);
         list.setEmptyView(empty);
-        list.setOnItemClickListener((parent, row, position, id) -> confirmDelete(adapter.getItem(position)));
+        if (!cloud) list.setOnItemClickListener((parent, row, position, id) -> confirmDelete(adapter.getItem(position)));
         setContentView(page);
         boolean lightTheme = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
                 != Configuration.UI_MODE_NIGHT_YES;
         WindowCompat.getInsetsController(getWindow(), page).setAppearanceLightStatusBars(lightTheme);
         ViewCompat.requestApplyInsets(page);
-        updateRecords(null);
+        if (cloud) {
+            Button refresh = new Button(this);
+            refresh.setText("刷新云排行榜");
+            refresh.setOnClickListener(v -> loadCloud(host, refresh));
+            page.addView(refresh);
+            loadCloud(host, refresh);
+        } else updateRecords(null);
+    }
+
+    private void loadCloud(String host, Button refresh) {
+        refresh.setEnabled(false);
+        empty.setText("正在读取云端成绩…");
+        adapter.setRecords(Collections.emptyList());
+        client = new GameClient(message -> runOnUiThread(() -> {
+            if (isFinishing() || isDestroyed()) return;
+            refresh.setEnabled(true);
+            if (message.type != Message.Type.BOARD) {
+                empty.setText("无法读取云排行榜，请检查服务器地址和网络。");
+                return;
+            }
+            List<ScoreRecord> rows = new ArrayList<>();
+            for (int i = 0; i < message.size(); i += 2)
+                rows.add(new ScoreRecord(message.get(i), message.get(i + 1)));
+            empty.setText("暂无已完成的联机对战");
+            adapter.setRecords(rows);
+        }));
+        client.start(host, Message.PORT, new Message(Message.Type.RANK));
+    }
+
+    @Override protected void onDestroy() {
+        if (client != null) client.close();
+        super.onDestroy();
     }
 
     private void confirmDelete(ScoreRecord record) {
