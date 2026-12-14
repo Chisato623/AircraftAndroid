@@ -56,6 +56,8 @@ public abstract class AbstractAircraft extends AbstractFlyingObject {
         }
     }
 
+    public int getMaxHp() { return maxHp; }
+
     public int getHp() {
         return hp;
     }

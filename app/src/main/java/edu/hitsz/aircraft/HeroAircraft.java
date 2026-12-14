@@ -60,6 +60,8 @@ public class HeroAircraft extends AbstractAircraft {
         }
     }
 
+    public int getFireModeTicksLeft() { return fireModeCounter; }
+
     public int getFireMode() {
         return fireMode;
     }

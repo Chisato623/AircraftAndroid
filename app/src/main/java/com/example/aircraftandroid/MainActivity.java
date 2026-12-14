@@ -29,6 +29,7 @@ import androidx.activity.result.contract.ActivityResultContracts;
 
 public final class MainActivity extends AppCompatActivity {
     private static final String VOLUME_PREFERENCE = "volume_percent";
+    private static final String SHOW_STATS = "show_stats";
     private static final int MAX_VOLUME_PERCENT = 100;
     private FrameLayout container;
     private AudioManager audio;
@@ -283,6 +284,7 @@ public final class MainActivity extends AppCompatActivity {
                 audio::music, score -> {
                     if (current == session) showGameOver(score, hexMode);
                 }, this::showPause, this::showHexChoice);
+        gameView.setShowStats(getPreferences(MODE_PRIVATE).getBoolean(SHOW_STATS, true));
         if (client != null) gameView.setOnline(client::updateScore);
         WindowInsetsControllerCompat bars = WindowCompat.getInsetsController(getWindow(), container);
         bars.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
@@ -316,6 +318,16 @@ public final class MainActivity extends AppCompatActivity {
         volume.setPadding(0, dp(14), 0, dp(6));
         addVolumeControl(volume);
         controls.addView(volume);
+        ArcadeSettings.Label stats = new ArcadeSettings.Label(this, "性能显示", ArcadeSettings.IVORY);
+        stats.setValue(getPreferences(MODE_PRIVATE).getBoolean(SHOW_STATS, true) ? "开" : "关");
+        stats.setFocusable(true);
+        stats.setOnClickListener(v -> {
+            boolean enabled = !getPreferences(MODE_PRIVATE).getBoolean(SHOW_STATS, true);
+            getPreferences(MODE_PRIVATE).edit().putBoolean(SHOW_STATS, enabled).apply();
+            stats.setValue(enabled ? "开" : "关");
+            gameView.setShowStats(enabled);
+        });
+        controls.addView(stats, new LinearLayout.LayoutParams(-1, dp(48)));
         addAction(controls, "继续游戏", ArcadeSettings.GOLD, v -> {
             dismissDialog();
             audio.resume();

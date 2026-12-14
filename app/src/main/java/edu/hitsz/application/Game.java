@@ -263,6 +263,9 @@ public final class Game implements PropEffectObserver {
         return true;
     }
     public int getWaveNumber() { return hexRun == null ? 0 : hexRun.waveNumber(); }
+    public int getWaveCount() { return hexRun == null ? 0 : hexRun.waveCount(); }
+    public HexUpgrade getActiveHex() { return hexRun == null ? null : hexRun.selected(); }
+    public int getFreezeTicksLeft() { return freezeCounter; }
     public int getWaveSecondsLeft() { return hexRun == null ? 0 : hexRun.secondsLeft(); }
     public boolean hasShield() { return hexRun != null && hexRun.shieldSelected(); }
     public boolean isShieldReady() { return hexRun != null && hexRun.shieldReady(); }

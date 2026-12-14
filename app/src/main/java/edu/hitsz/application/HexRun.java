@@ -30,6 +30,8 @@ final class HexRun {
     int enemyShootInterval() { return plan().shootInterval + (1 - difficulty) * 2; }
     double damageFactor() { return plan().damageFactor * (0.9 + difficulty * 0.1); }
     int waveNumber() { return waveIndex + 1; }
+    int waveCount() { return WAVES.length; }
+    HexUpgrade selected() { return selected; }
     int secondsLeft() {
         int remainingMs = plan().seconds * 1000 - elapsedTicks * Game.TICK_MS;
         return (remainingMs + 999) / 1000;

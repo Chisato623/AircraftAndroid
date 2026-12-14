@@ -45,10 +45,16 @@ final class BaseGame extends SurfaceView implements SurfaceHolder.Callback, Runn
     private boolean foreground, paused, surfaceReady, redraw;
     private Thread renderThread;
     private volatile String ramLabel = "RAM: --";
-    private int displayedScore, displayedHp, displayedWave, displayedSeconds;
-    private String scoreLabel, hpLabel, waveLabel;
+    private final BattleHud hud;
+    private volatile boolean showStats = true;
     private IntConsumer publishScore;
-    private String rivalLabel, timeLabel;
+
+    void setShowStats(boolean enabled) {
+        synchronized (stateLock) {
+            showStats = enabled;
+            requestFrame();
+        }
+    }
 
     void setOnline(IntConsumer publishScore) {
         synchronized (stateLock) { this.publishScore = publishScore; }
@@ -56,8 +62,7 @@ final class BaseGame extends SurfaceView implements SurfaceHolder.Callback, Runn
 
     void updateMatch(String rival, String time) {
         synchronized (stateLock) {
-            rivalLabel = rival;
-            timeLabel = time;
+            hud.updateMatch(rival, time);
             requestFrame();
         }
     }
@@ -66,6 +71,7 @@ final class BaseGame extends SurfaceView implements SurfaceHolder.Callback, Runn
              IntConsumer gameOver, Runnable pauseRequested, Runnable hexChoiceReady) {
         super(context);
         this.difficulty = difficulty;
+        hud = new BattleHud(difficulty);
         this.pauseRequested = pauseRequested;
         game = new Game(difficulty, new Game.Events() {
             @Override public void sound(String name) { onUi(() -> sounds.play(name)); }
@@ -201,12 +207,13 @@ final class BaseGame extends SurfaceView implements SurfaceHolder.Callback, Runn
         boolean hasHardwareFrame = false;
         long fpsWindowStart = -1;
         int postedFrames = 0;
-        String fpsLabel = "FPS：--";
+        String fpsLabel = "FPS: --";
         ramLabel = "RAM: --";
         ScheduledExecutorService memorySampler = Executors.newSingleThreadScheduledExecutor();
         try {
             Debug.MemoryInfo memoryInfo = new Debug.MemoryInfo();
             memorySampler.scheduleWithFixedDelay(() -> {
+                if (!showStats) return;
                 Debug.getMemoryInfo(memoryInfo);
                 ramLabel = "RAM: " + Math.round(memoryInfo.getTotalPss() / 1024.0) + " MB";
             }, 0, 2, TimeUnit.SECONDS);
@@ -234,7 +241,7 @@ final class BaseGame extends SurfaceView implements SurfaceHolder.Callback, Runn
                         hasTick = false;
                         fpsWindowStart = -1;
                         postedFrames = 0;
-                        fpsLabel = "FPS：--";
+                        fpsLabel = "FPS: --";
                     }
                     if (playing && now < nextFrame) {
                         TimeUnit.NANOSECONDS.timedWait(stateLock, Math.min(nextTick, nextFrame) - now);
@@ -280,7 +287,7 @@ final class BaseGame extends SurfaceView implements SurfaceHolder.Callback, Runn
                         postedFrames++;
                         long elapsed = now - fpsWindowStart;
                         if (elapsed >= 1_000) {
-                            fpsLabel = "FPS：" + Math.round(postedFrames * 1_000.0 / elapsed);
+                            fpsLabel = "FPS: " + Math.round(postedFrames * 1_000.0 / elapsed);
                             fpsWindowStart = now;
                             postedFrames = 0;
                         }
@@ -313,8 +320,10 @@ final class BaseGame extends SurfaceView implements SurfaceHolder.Callback, Runn
         drawObjects(canvas, game.getEnemyBullets(), progress);
         drawObjects(canvas, game.getHeroBullets(), progress);
         List<AbstractAircraft> enemies = game.getEnemies();
+        BossEnemy boss = null;
         for (int i = 0; i < enemies.size(); i++) {
             AbstractAircraft enemy = enemies.get(i);
+            if (enemy instanceof BossEnemy && !enemy.notValid()) boss = (BossEnemy) enemy;
             drawObject(canvas, enemy, enemyImage(enemy), progress);
         }
         drawObjects(canvas, game.getProps(), progress);
@@ -328,57 +337,14 @@ final class BaseGame extends SurfaceView implements SurfaceHolder.Callback, Runn
         }
         paint.setColor(Color.YELLOW);
         canvas.drawCircle(hero.getLocationX(), hero.getLocationY(), 5, paint);
-        paint.setColor(0xCC0B1423);
-        canvas.drawRect(0, 0, Main.WINDOW_WIDTH, 57, paint);
-        paint.setColor(Color.WHITE);
-        paint.setTextSize(21);
-        paint.setFakeBoldText(true);
-        updateHudLabels(hero.getHp());
-        canvas.drawText(scoreLabel, 14, 25, paint);
-        paint.setFakeBoldText(false);
-        paint.setTextSize(16);
-        canvas.drawText(hpLabel, 14, 47, paint);
-        if (rivalLabel != null) {
-            paint.setColor(0xFF80D8FF);
-            canvas.drawText(rivalLabel, 155, 25, paint);
-            canvas.drawText(timeLabel, 155, 47, paint);
-            paint.setColor(Color.WHITE);
-        } else if (displayedWave > 0) {
-            canvas.drawText(waveLabel, 170, 25, paint);
-            if (game.hasShield()) canvas.drawText(game.isShieldReady() ? "护盾就绪" : "护盾充能中", 170, 47, paint);
-        }
-        paint.setTextAlign(Paint.Align.RIGHT);
-        paint.setTextSize(14);
-        canvas.drawText(fpsLabel, 498, 16, paint);
-        canvas.drawText(ramLabel, 498, 33, paint);
-        paint.setTextSize(16);
-        canvas.drawText(publishScore == null ? "暂停" : "退出", 498, 51, paint);
-        paint.setTextAlign(Paint.Align.LEFT);
+        hud.draw(canvas, game, boss, fpsLabel, ramLabel, showStats);
         if ((paused || game.isChoosingHex()) && !game.isOver()) {
             paint.setColor(0x88000000);
-            canvas.drawRect(0, 57, Main.WINDOW_WIDTH, game.getFieldHeight(), paint);
+            canvas.drawRect(0, BattleHud.HEIGHT, Main.WINDOW_WIDTH, game.getFieldHeight(), paint);
         }
         canvas.restoreToCount(saved);
     }
 
-    private void updateHudLabels(int hp) {
-        int score = game.getScore();
-        if (scoreLabel == null || displayedScore != score) {
-            displayedScore = score;
-            scoreLabel = "得分 " + score;
-        }
-        if (hpLabel == null || displayedHp != hp) {
-            displayedHp = hp;
-            hpLabel = "生命 " + hp + " / 100";
-        }
-        int wave = game.getWaveNumber();
-        int seconds = game.getWaveSecondsLeft();
-        if (displayedWave != wave || displayedSeconds != seconds) {
-            displayedWave = wave;
-            displayedSeconds = seconds;
-            if (wave > 0) waveLabel = "第 " + wave + " / 3 波 · " + seconds + " 秒";
-        }
-    }
 
     private Bitmap enemyImage(AbstractAircraft enemy) {
         if (!enemy.isFrozenOrSlowed()) return enemy.getImage();
@@ -409,7 +375,7 @@ final class BaseGame extends SurfaceView implements SurfaceHolder.Callback, Runn
         if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
             float x = event.getX() / scale, y = event.getY() / scale;
             if (x < 0 || x > Main.WINDOW_WIDTH || y < 0 || y > game.getFieldHeight()) return false;
-            if (x >= 420 && y <= 57) { performClick(); pauseRequested.run(); return true; }
+            if (BattleHud.hitsButton(x, y)) { performClick(); pauseRequested.run(); return true; }
             if (paused || game.isOver()) return true;
             pointerId = event.getPointerId(0);
             touchX = event.getX(); touchY = event.getY();
