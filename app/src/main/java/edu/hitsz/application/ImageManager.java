@@ -31,8 +31,6 @@ public class ImageManager {
     private static final Map<String, Bitmap> CLASSNAME_IMAGE_MAP = new HashMap<>();
 
     public static Bitmap HERO_IMAGE;
-    public static Bitmap HERO_FIRE_IMAGE;
-    public static Bitmap HERO_SUPER_FIRE_IMAGE;
     public static Bitmap HERO_BULLET_IMAGE;
     public static Bitmap ENEMY_BULLET_IMAGE;
     public static Bitmap MOB_ENEMY_IMAGE;
@@ -52,9 +50,8 @@ public static Bitmap ELITE_ENEMY_IMAGE;
     private static boolean initialized;
     public static synchronized void initialize(Resources resources) {
         if (initialized) return;
-        HERO_IMAGE = load(resources, R.drawable.hero);
-        HERO_FIRE_IMAGE = load(resources, R.drawable.hero_fire);
-        HERO_SUPER_FIRE_IMAGE = load(resources, R.drawable.hero_super_fire);
+        // Keep enough detail for high-density screens without decoding the full 1254px sprite.
+        HERO_IMAGE = load(resources, R.drawable.hero, 4);
         MOB_ENEMY_IMAGE = load(resources, R.drawable.mob);
         HERO_BULLET_IMAGE = load(resources, R.drawable.bullet_hero);
         ENEMY_BULLET_IMAGE = load(resources, R.drawable.bullet_enemy);
@@ -93,7 +90,12 @@ public static Bitmap ELITE_ENEMY_IMAGE;
     }
 
     private static Bitmap load(Resources resources, int resourceId) {
+        return load(resources, resourceId, 1);
+    }
+
+    private static Bitmap load(Resources resources, int resourceId, int sampleSize) {
         BitmapFactory.Options options = new BitmapFactory.Options();
+        options.inSampleSize = sampleSize;
         // Game positions and collision sizes use the original image pixels.
         options.inScaled = false;
         Bitmap bitmap = BitmapFactory.decodeResource(resources, resourceId, options);

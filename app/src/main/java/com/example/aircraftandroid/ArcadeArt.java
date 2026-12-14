@@ -101,18 +101,18 @@ final class ArcadeArt {
         return image;
     }
 
-    static void drawShots(Canvas canvas, View hero, View boss) {
+    static void drawShots(Canvas canvas, View hero, View boss, float opacity) {
         float hx = hero.getLeft() + .86f * hero.getWidth();
         float hy = hero.getTop() + .04f * hero.getHeight();
         float bx = boss.getLeft() + .33f * boss.getWidth();
         float by = boss.getTop() + .91f * boss.getHeight();
         float width = hero.getWidth();
-        volley(canvas, hx, hy, bx, by, width, true);
-        volley(canvas, bx, by, hx, hy, width, false);
+        volley(canvas, hx, hy, bx, by, width, true, opacity);
+        volley(canvas, bx, by, hx, hy, width, false, opacity);
     }
 
     private static void volley(Canvas canvas, float x, float y, float targetX,
-                               float targetY, float width, boolean blue) {
+                               float targetY, float width, boolean blue, float opacity) {
         float dx = targetX - x, dy = targetY - y;
         float length = Math.min(width * .32f, Math.abs(dy) * .21f);
         float angle = (float) Math.toDegrees(Math.atan2(dy, dx));
@@ -133,7 +133,7 @@ final class ArcadeArt {
                 canvas.rotate(angle);
                 canvas.translate((variant - 5) * length * .036f, 0);
                 canvas.scale(length * depth / 224, width * depth / 620);
-                LIGHT.setAlpha((int) (240 * depth));
+                LIGHT.setAlpha((int) (240 * depth * opacity));
                 canvas.drawBitmap(blue ? CYAN : AMBER, -224, -32, LIGHT);
                 canvas.restoreToCount(saved);
             }

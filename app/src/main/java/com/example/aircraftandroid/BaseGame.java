@@ -7,6 +7,7 @@ import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
+import android.graphics.LightingColorFilter;
 import android.graphics.RectF;
 import android.os.Build;
 import android.os.Debug;
@@ -34,6 +35,9 @@ final class BaseGame extends SurfaceView implements SurfaceHolder.Callback, Runn
     private static final long FRAME_NANOS = TimeUnit.SECONDS.toNanos(1) / 60;
     private final Object stateLock = new Object();
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+    private final RectF heroBounds = new RectF();
+    private final LightingColorFilter scatterTint = new LightingColorFilter(0xFFFFB5BC, 0xFF700000);
+    private final LightingColorFilter circularTint = new LightingColorFilter(0xFFFFEA99, 0xFF704000);
     private final RectF destination = new RectF();
     private final int difficulty;
     private final SurfaceHolder renderHolder;
@@ -43,6 +47,9 @@ final class BaseGame extends SurfaceView implements SurfaceHolder.Callback, Runn
     private float scale = 1, touchX, touchY;
     private int pointerId = -1;
     private boolean foreground, paused, surfaceReady, redraw;
+    // Negative during normal play. The UI clock drives preview frames without advancing the game.
+    private float launch = -1;
+    private Runnable afterLaunchFrame;
     private Thread renderThread;
     private volatile String ramLabel = "RAM: --";
     private final BattleHud hud;
@@ -99,6 +106,23 @@ final class BaseGame extends SurfaceView implements SurfaceHolder.Callback, Runn
 
     boolean isPaused() {
         synchronized (stateLock) { return paused; }
+    }
+
+    void previewLaunch(float fraction, Runnable posted) {
+        synchronized (stateLock) {
+            launch = fraction;
+            afterLaunchFrame = posted;
+            requestFrame();
+        }
+    }
+
+    void initialHeroBounds(RectF bounds) {
+        synchronized (stateLock) {
+            HeroAircraft hero = game.getHero();
+            float x = hero.getLocationX(), y = hero.getLocationY();
+            float half = hero.getHeight() / 2f;
+            bounds.set((x - half) * scale, (y - half) * scale, (x + half) * scale, (y + half) * scale);
+        }
     }
 
     List<HexUpgrade> hexChoices() {
@@ -268,17 +292,21 @@ final class BaseGame extends SurfaceView implements SurfaceHolder.Callback, Runn
                 }
                 if (canvas == null) continue;
                 hasHardwareFrame |= hardwareCanvas;
+                Runnable posted = null;
                 try {
                     synchronized (stateLock) {
                         if (surfaceReady) {
                             float progress = hasTick && isPlaying()
                                     ? Math.min(1f, (System.nanoTime() - lastTick) / (float) TICK_NANOS) : 1f;
                             drawFrame(canvas, background, fpsLabel, progress);
+                            posted = afterLaunchFrame;
+                            afterLaunchFrame = null;
                         }
                     }
                 } finally {
                     holder.unlockCanvasAndPost(canvas);
                 }
+                if (posted != null) onUi(posted);
                 if (playing) {
                     long now = SystemClock.uptimeMillis();
                     if (fpsWindowStart < 0) {
@@ -303,7 +331,7 @@ final class BaseGame extends SurfaceView implements SurfaceHolder.Callback, Runn
 
     // Called with stateLock held.
     private boolean isPlaying() {
-        return foreground && !paused && !game.isOver() && !game.isChoosingHex();
+        return launch < 0 && foreground && !paused && !game.isOver() && !game.isChoosingHex();
     }
 
     private void drawFrame(Canvas canvas, Bitmap background, String fpsLabel, float progress) {
@@ -312,10 +340,21 @@ final class BaseGame extends SurfaceView implements SurfaceHolder.Callback, Runn
         canvas.scale(scale, scale);
         // Each tick scrolls one pixel. Wrap the interpolated offset at the tile seam.
         float top = game.getBackgroundTop() - 1f + progress;
+        if (launch >= 0) top = -26f * (1 - launch);
         if (top < 0) top += Main.WINDOW_HEIGHT;
         for (float y = top - Main.WINDOW_HEIGHT; y < game.getFieldHeight(); y += Main.WINDOW_HEIGHT) {
             destination.set(0, y, Main.WINDOW_WIDTH, y + Main.WINDOW_HEIGHT);
             canvas.drawBitmap(background, null, destination, paint);
+        }
+        if (launch >= 0 && launch < 1f) {
+            // The overlay owns the aircraft until the final frame has been posted.
+            if (launch > .74f) {
+                float remaining = (1 - launch) / .26f;
+                canvas.translate(0, -BattleHud.HEIGHT * remaining * remaining);
+                hud.draw(canvas, game, null, fpsLabel, ramLabel, showStats);
+            }
+            canvas.restoreToCount(saved);
+            return;
         }
         drawObjects(canvas, game.getEnemyBullets(), progress);
         drawObjects(canvas, game.getHeroBullets(), progress);
@@ -328,9 +367,14 @@ final class BaseGame extends SurfaceView implements SurfaceHolder.Callback, Runn
         }
         drawObjects(canvas, game.getProps(), progress);
         HeroAircraft hero = game.getHero();
-        Bitmap heroImage = hero.getFireMode() == HeroAircraft.FIRE_MODE_SCATTER ? ImageManager.HERO_FIRE_IMAGE
-                : hero.getFireMode() == HeroAircraft.FIRE_MODE_CIRCULAR ? ImageManager.HERO_SUPER_FIRE_IMAGE : ImageManager.HERO_IMAGE;
-        drawObject(canvas, hero, heroImage, 1f);
+        if (!hero.notValid()) {
+            float x = hero.getLocationX(), y = hero.getLocationY(), half = hero.getHeight() / 2f;
+            heroBounds.set(x - half, y - half, x + half, y + half);
+            paint.setColorFilter(hero.getFireMode() == HeroAircraft.FIRE_MODE_SCATTER ? scatterTint
+                    : hero.getFireMode() == HeroAircraft.FIRE_MODE_CIRCULAR ? circularTint : null);
+            canvas.drawBitmap(hero.getImage(), null, heroBounds, paint);
+            paint.setColorFilter(null);
+        }
         if (game.isShieldReady()) {
             paint.setColor(0x8846CEF4);
             canvas.drawCircle(hero.getLocationX(), hero.getLocationY(), 28, paint);
@@ -371,7 +415,7 @@ final class BaseGame extends SurfaceView implements SurfaceHolder.Callback, Runn
     }
 
     private boolean handleTouch(MotionEvent event) {
-        if (game.isChoosingHex()) return true;
+        if (launch >= 0 || game.isChoosingHex()) return true;
         if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
             float x = event.getX() / scale, y = event.getY() / scale;
             if (x < 0 || x > Main.WINDOW_WIDTH || y < 0 || y > game.getFieldHeight()) return false;

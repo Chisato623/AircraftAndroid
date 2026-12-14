@@ -28,6 +28,9 @@ final class TitleMenu extends ViewGroup {
     private final LinearLayout modes, settings;
     private final AnimatorSet flight = new AnimatorSet();
     private boolean entered;
+    private float shotOpacity = 1f;
+    private int skyAlpha = 255;
+    private float fleetX, fleetY, logoOpacity, menuOpacity, settingsOpacity;
 
     TitleMenu(Context context, LinearLayout settings, Option... choices) {
         super(context);
@@ -112,22 +115,60 @@ final class TitleMenu extends ViewGroup {
     }
 
     @Override protected void onDraw(Canvas canvas) {
-        drawStars(canvas, getWidth(), getHeight(), stars, paint);
+        if (skyAlpha > 0) drawStars(canvas, getWidth(), getHeight(), stars, paint, skyAlpha);
         // Children are drawn after this background, so shots never cover a menu label.
-        ArcadeArt.drawShots(canvas, hero, boss);
+        if (shotOpacity > 0) ArcadeArt.drawShots(canvas, hero, boss, shotOpacity);
+    }
+
+    ImageView prepareDeparture() {
+        flight.cancel();
+        logo.animate().cancel();
+        modes.animate().cancel();
+        settings.animate().cancel();
+        logoOpacity = logo.getAlpha();
+        menuOpacity = modes.getAlpha();
+        settingsOpacity = settings.getAlpha();
+        fleetX = boss.getTranslationX();
+        fleetY = boss.getTranslationY();
+        return hero;
+    }
+
+    void depart(float fade, float retreat, int skyAlpha) {
+        this.skyAlpha = skyAlpha;
+        logo.setAlpha(logoOpacity * (1 - fade));
+        modes.setAlpha(menuOpacity * (1 - fade));
+        settings.setAlpha(settingsOpacity * (1 - fade));
+        shotOpacity = 1 - fade;
+        float x = fleetX + retreat * getWidth() * .65f;
+        float y = fleetY - retreat * getHeight() * .42f;
+        boss.setTranslationX(x);
+        boss.setTranslationY(y);
+        boss.setAlpha(1 - retreat);
+        for (ImageView escort : escorts) {
+            escort.setAlpha(1 - retreat);
+            escort.setTranslationX(x);
+            escort.setTranslationY(y);
+        }
+        invalidate();
     }
 
     static void drawStars(Canvas canvas, int width, int height, Random stars, Paint paint) {
+        drawStars(canvas, width, height, stars, paint, 255);
+    }
+
+    private static void drawStars(Canvas canvas, int width, int height, Random stars, Paint paint, int alpha) {
         if (width <= 0 || height <= 0) return;
-        canvas.drawColor(0xFF03051A);
+        canvas.drawARGB(alpha, 3, 5, 26);
         stars.setSeed(42);
         int unit = Math.max(1, width / 200);
         for (int i = 0; i < 165; i++) {
             int x = stars.nextInt(width), y = stars.nextInt(height);
             paint.setColor(i % 4 == 0 ? 0xFF95BCF3 : 0xFF394874);
+            paint.setAlpha(alpha);
             canvas.drawRect(x, y, x + unit, y + unit, paint);
             if (i % 13 == 0) {
                 paint.setColor(i % 3 == 0 ? GOLD : i % 3 == 1 ? 0xFFFF698F : 0xFF86F4FF);
+                paint.setAlpha(alpha);
                 canvas.drawRect(x - 2 * unit, y, x + 3 * unit, y + unit, paint);
                 canvas.drawRect(x, y - 2 * unit, x + unit, y + 3 * unit, paint);
             }

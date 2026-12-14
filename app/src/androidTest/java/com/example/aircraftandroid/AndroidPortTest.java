@@ -13,6 +13,46 @@ import static org.junit.Assert.*;
 
 @RunWith(AndroidJUnit4.class)
 public class AndroidPortTest {
+    @Test public void launchHoldsFirstWaveUntilTheAircraftArrives() throws Exception {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+            java.lang.reflect.Field transition = MainActivity.class.getDeclaredField("launch");
+            transition.setAccessible(true);
+            java.lang.reflect.Field model = BaseGame.class.getDeclaredField("game");
+            model.setAccessible(true);
+            java.util.concurrent.CountDownLatch arrived = new java.util.concurrent.CountDownLatch(1);
+            scenario.onActivity(activity -> {
+                View root = activity.getWindow().getDecorView();
+                findText(root, "海克斯模式").performClick();
+                BaseGame battle = findGame(root);
+                assertNotNull(battle);
+                try {
+                    View overlay = (View) transition.get(activity);
+                    if (android.os.Build.VERSION.SDK_INT >= 26 && !android.animation.ValueAnimator.areAnimatorsEnabled()) {
+                        assertNull(overlay);
+                        arrived.countDown();
+                        return;
+                    }
+                    assertNotNull(overlay);
+                    edu.hitsz.application.Game game = (edu.hitsz.application.Game) model.get(battle);
+                    assertEquals(0, game.getBackgroundTop());
+                    assertEquals(12, game.getWaveSecondsLeft());
+                    assertTrue(game.getHeroBullets().isEmpty());
+                    overlay.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+                        @Override public void onViewAttachedToWindow(View view) { }
+                        @Override public void onViewDetachedFromWindow(View view) { arrived.countDown(); }
+                    });
+                } catch (IllegalAccessException e) { throw new AssertionError(e); }
+            });
+            assertTrue(arrived.await(6, java.util.concurrent.TimeUnit.SECONDS));
+            scenario.onActivity(activity -> {
+                View root = activity.getWindow().getDecorView();
+                assertNull(findText(root, "海克斯模式"));
+                assertFalse(findGame(root).isPaused());
+            });
+        }
+    }
+
     @Test public void leaderboardRebindsRecycledRows() {
         try (ActivityScenario<LeaderboardActivity> scenario = ActivityScenario.launch(LeaderboardActivity.class)) {
             scenario.onActivity(activity -> {

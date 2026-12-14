@@ -34,6 +34,8 @@ public final class MainActivity extends AppCompatActivity {
     private FrameLayout container;
     private AudioManager audio;
     private BaseGame gameView;
+    private TitleMenu title;
+    private LaunchTransition launch;
     private AlertDialog dialog;
     private TextView matchStatus;
     private boolean foreground;
@@ -63,6 +65,7 @@ public final class MainActivity extends AppCompatActivity {
             int types = WindowInsetsCompat.Type.displayCutout();
             if (gameView == null) types |= WindowInsetsCompat.Type.systemBars();
             Insets bars = insets.getInsets(types);
+            if (launch != null) launch.alignMenu(bars.left, bars.top);
             view.setPadding(bars.left, bars.top, bars.right, bars.bottom);
             return insets;
         });
@@ -80,6 +83,7 @@ public final class MainActivity extends AppCompatActivity {
 
     int dp(int value) { return Math.round(value * getResources().getDisplayMetrics().density); }
     void showMenu() {
+        finishLaunch();
         session++;
         closeLobby();
         if (client != null) client.close();
@@ -121,8 +125,8 @@ public final class MainActivity extends AppCompatActivity {
         });
         settings.addView(difficulty, new LinearLayout.LayoutParams(-1, dp(48)));
         addVolumeControl(settings);
-        TitleMenu menu = new TitleMenu(this, settings, start, hex, online, board);
-        scroll.addView(menu, new ScrollView.LayoutParams(-1, -2));
+        title = new TitleMenu(this, settings, start, hex, online, board);
+        scroll.addView(title, new ScrollView.LayoutParams(-1, -2));
         container.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
     }
 
@@ -275,6 +279,7 @@ public final class MainActivity extends AppCompatActivity {
     }
 
     private void startGame(boolean hexMode, int level, long seed) {
+        if (launch != null) return;
         dismissDialog();
         if (gameView != null) gameView.deactivate();
         int current = session;
@@ -284,17 +289,30 @@ public final class MainActivity extends AppCompatActivity {
                 }, this::showPause, this::showHexChoice);
         gameView.setShowStats(getPreferences(MODE_PRIVATE).getBoolean(SHOW_STATS, true));
         if (client != null) gameView.setOnline(client::updateScore);
+        if (client == null && title != null && title.isLaidOut() && foreground
+                && (android.os.Build.VERSION.SDK_INT < 26 || android.animation.ValueAnimator.areAnimatorsEnabled())) {
+            launch = new LaunchTransition(container, title, gameView, () -> launch = null);
+            launch.attach();
+        } else {
+            container.removeAllViews();
+            container.addView(gameView, new FrameLayout.LayoutParams(-1, -1));
+        }
+        title = null;
         WindowInsetsControllerCompat bars = WindowCompat.getInsetsController(getWindow(), container);
         bars.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
         bars.hide(WindowInsetsCompat.Type.systemBars());
         ViewCompat.requestApplyInsets(container);
-        container.removeAllViews();
-        container.addView(gameView, new FrameLayout.LayoutParams(-1, -1));
         if (foreground) { audio.resume(); gameView.activate(); }
         audio.music(false);
     }
+
+    private void finishLaunch() {
+        if (launch != null) launch.finish();
+    }
+
     private void showPause() {
         if (gameView == null || gameView.isOver()) return;
+        finishLaunch();
         if (client != null) {
             if (dialog == null || !dialog.isShowing()) {
                 dialog = new AlertDialog.Builder(this).setTitle("退出联机对战？")
@@ -339,6 +357,7 @@ public final class MainActivity extends AppCompatActivity {
         BaseGame battle = gameView;
         List<HexUpgrade> choices = battle.hexChoices();
         if (choices.isEmpty()) return;
+        finishLaunch();
         audio.pause();
         ArcadePanel deck = new ArcadePanel(this);
         deck.setWillNotDraw(true); // Keep the battlefield visible between cards.
@@ -398,6 +417,7 @@ public final class MainActivity extends AppCompatActivity {
     }
 
     private void showGameOver(int score, boolean hexMode) {
+        finishLaunch();
         audio.stopMusic();
         dismissDialog();
         if (client != null) {
@@ -493,6 +513,7 @@ public final class MainActivity extends AppCompatActivity {
         foreground = false;
         if (client != null || lobby != null) showMenu();
         if (gameView != null) gameView.deactivate();
+        finishLaunch();
         audio.pause();
         super.onPause();
     }

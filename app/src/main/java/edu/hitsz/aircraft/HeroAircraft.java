@@ -1,6 +1,5 @@
 package edu.hitsz.aircraft;
 
-import edu.hitsz.application.ImageManager;
 import edu.hitsz.application.Main;
 import edu.hitsz.strategy.HeroNormalShootStrategy;
 import edu.hitsz.strategy.HeroScatterShootStrategy;
@@ -12,11 +11,14 @@ import edu.hitsz.strategy.ShootStrategy;
  * @author hitsz
  */
 public class HeroAircraft extends AbstractAircraft {
+    private static final int SPRITE_SIZE = 90;
     private volatile static HeroAircraft heroAircraft;
     private HeroAircraft() {
-    super( Main.WINDOW_WIDTH / 2,
-            Main.WINDOW_HEIGHT - ImageManager.HERO_IMAGE.getHeight(),0,0,100);
-    this.shootStrategy = baseShootStrategy;
+        super(Main.WINDOW_WIDTH / 2, Main.WINDOW_HEIGHT - SPRITE_SIZE, 0, 0, 100);
+        // The square sprite has transparent margins on both sides of its wings.
+        width = 74;
+        height = SPRITE_SIZE;
+        this.shootStrategy = baseShootStrategy;
     }
     public static HeroAircraft newGame() {
         heroAircraft = new HeroAircraft();
