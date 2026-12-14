@@ -8,11 +8,12 @@ import edu.hitsz.basic.AbstractFlyingObject;
  * @author hitsz
  */
 public abstract class BaseBullet extends AbstractFlyingObject {
+    private static final int SPEED_MULTIPLIER = 2;
 
     private int power = 0;
 
     public BaseBullet(int locationX, int locationY, int speedX, int speedY, int power) {
-        super(locationX, locationY, speedX, speedY);
+        super(locationX, locationY, speedX * SPEED_MULTIPLIER, speedY * SPEED_MULTIPLIER);
         this.power = power;
     }
 

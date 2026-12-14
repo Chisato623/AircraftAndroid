@@ -14,6 +14,45 @@ final class ArcadeSettings {
 
     private ArcadeSettings() { }
 
+    /** Rasterize once so the score has sharp pixel edges even on high-density screens. */
+    static final class Score extends AppCompatTextView {
+        private final Bitmap digits;
+        private final Paint ink = new Paint(0);
+
+        Score(Context context, int score) {
+            super(context);
+            String text = String.format(java.util.Locale.ROOT, "%06d", score);
+            setText(text);
+            setContentDescription("本局得分 " + score);
+            Paint font = new Paint(0);
+            font.setTypeface(Typeface.create(Typeface.MONOSPACE, Typeface.BOLD));
+            font.setTextSize(16);
+            font.setFakeBoldText(true);
+            digits = Bitmap.createBitmap((int) Math.ceil(font.measureText(text)) + 2, 18,
+                    Bitmap.Config.ARGB_8888);
+            Canvas pixels = new Canvas(digits);
+            font.setColor(0xFF8F2919);
+            pixels.drawText(text, 1, 16, font);
+            font.setColor(0xFFF38B13);
+            pixels.drawText(text, 0, 15, font);
+            font.setColor(GOLD);
+            pixels.drawText(text, 0, 13, font);
+            pixels.clipRect(0, 0, digits.getWidth(), 5);
+            font.setColor(0xFFFFF6A5);
+            pixels.drawText(text, 0, 13, font);
+        }
+
+        @Override protected void onDraw(Canvas canvas) {
+            float scale = Math.min(getWidth() / (float) digits.getWidth(), getHeight() / 18f);
+            int save = canvas.save();
+            canvas.translate((getWidth() - digits.getWidth() * scale) / 2,
+                    (getHeight() - digits.getHeight() * scale) / 2);
+            canvas.scale(scale, scale);
+            canvas.drawBitmap(digits, 0, 0, ink);
+            canvas.restoreToCount(save);
+        }
+    }
+
     /** Keep actual text available for accessibility, but render on the title's pixel grid. */
     static final class Label extends AppCompatTextView {
         private final Paint ink = new Paint(0);

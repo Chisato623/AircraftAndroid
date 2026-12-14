@@ -13,6 +13,35 @@ import static org.junit.Assert.*;
 
 @RunWith(AndroidJUnit4.class)
 public class AndroidPortTest {
+    @Test public void classicResultShowsScoreAndSupportsRetry() throws Exception {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            java.lang.reflect.Method finish = MainActivity.class.getDeclaredMethod("showGameOver", int.class, boolean.class);
+            finish.setAccessible(true);
+            java.lang.reflect.Field current = MainActivity.class.getDeclaredField("dialog");
+            current.setAccessible(true);
+            scenario.onActivity(activity -> {
+                findText(activity.getWindow().getDecorView(), "经典模式").performClick();
+                findGame(activity.getWindow().getDecorView()).pauseGame();
+                try {
+                    finish.invoke(activity, 1250, false);
+                } catch (ReflectiveOperationException e) { throw new AssertionError(e); }
+            });
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+            scenario.onActivity(activity -> {
+                try {
+                    android.app.Dialog result = (android.app.Dialog) current.get(activity);
+                    View panel = result.getWindow().getDecorView();
+                    assertTrue(findText(panel, "001250") instanceof ArcadeSettings.Score);
+                    assertNotNull(findText(panel, "保存成绩"));
+                    assertNotNull(findText(panel, "返回菜单"));
+                    assertTrue(findText(panel, "再来一次").performClick());
+                    assertFalse(result.isShowing());
+                    assertFalse(findGame(activity.getWindow().getDecorView()).isPaused());
+                } catch (ReflectiveOperationException e) { throw new AssertionError(e); }
+            });
+        }
+    }
+
     @Test public void menuStartsGameAndBackgroundRequiresExplicitResume() {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             scenario.onActivity(activity -> {

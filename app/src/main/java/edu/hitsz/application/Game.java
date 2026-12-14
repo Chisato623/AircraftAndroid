@@ -169,9 +169,7 @@ public final class Game implements PropEffectObserver {
     void collisions() {
         for (BaseBullet bullet : enemyBullets) {
             if (bullet.notValid()) continue;
-            int dx = bullet.getLocationX() - hero.getLocationX();
-            int dy = bullet.getLocationY() - hero.getLocationY();
-            if (dx * dx + dy * dy <= 25) {
+            if (bullet.crossesCircle(hero.getLocationX(), hero.getLocationY(), 5)) {
                 events.sound("bullet_hit");
                 if (hexRun == null || !hexRun.blockEnemyBullet()) {
                     double factor = hexRun == null ? 1.0 : hexRun.damageFactor();

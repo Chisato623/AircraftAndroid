@@ -103,6 +103,21 @@ public abstract class AbstractFlyingObject {
         previousY = locationY;
     }
 
+    /** Check the closest point on the last movement segment, including stationary objects. */
+    public final boolean crossesCircle(int x, int y, int radius) {
+        double dx = locationX - previousX;
+        double dy = locationY - previousY;
+        double lengthSquared = dx * dx + dy * dy;
+        double px = x - previousX;
+        double py = y - previousY;
+        if (lengthSquared > 0) {
+            double t = Math.max(0, Math.min(1, (px * dx + py * dy) / lengthSquared));
+            px -= t * dx;
+            py -= t * dy;
+        }
+        return px * px + py * py <= radius * radius;
+    }
+
     public final float renderX(float progress) {
         return previousX + (locationX - previousX) * progress;
     }

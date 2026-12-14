@@ -50,7 +50,8 @@ public class GameRegressionTest {
         game.resizeField(1138);
         assertEquals(1138 - game.getHero().getHeight(), game.getHero().getLocationY());
         game.enemies.add(new MobEnemy(80, 767, 0, 200, 30));
-        game.enemyBullets.add(new EnemyBullet(100, 767, 0, 200, 10));
+        // Base speed 100 gives the same 200-unit step as the enemy and prop.
+        game.enemyBullets.add(new EnemyBullet(100, 767, 0, 100, 10));
         game.props.add(new HealthProp(120, 767, 0, 200));
         game.tick();
         assertEquals(1, game.enemies.size());

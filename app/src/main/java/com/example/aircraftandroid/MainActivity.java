@@ -4,6 +4,9 @@ import android.content.Intent;
 import android.database.sqlite.SQLiteException;
 import android.os.Bundle;
 import android.view.View;
+import android.view.Gravity;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.view.WindowManager;
 import android.widget.*;
 import android.text.InputType;
@@ -31,6 +34,7 @@ public final class MainActivity extends AppCompatActivity {
     private AudioManager audio;
     private BaseGame gameView;
     private AlertDialog dialog;
+    private TextView matchStatus;
     private boolean foreground;
     private int selectedDifficulty;
     private GameClient client;
@@ -242,7 +246,7 @@ public final class MainActivity extends AppCompatActivity {
             case RESULT:
                 int mine = event.get(0), theirs = event.get(1);
                 endMatch(mine == theirs ? "平局" : mine > theirs ? "胜利" : "惜败",
-                        "我方 " + mine + " 分  ·  对手 " + theirs + " 分\n已更新云排行榜");
+                        "对手 " + theirs + " 分\n已更新云排行榜", mine);
                 return;
             case DUPLICATE: endMatch("匹配失败", "该玩家 ID 已在线，请使用不同的 ID。"); return;
             case LEFT: endMatch("对手已离线", "本局取消，成绩不计入云排行榜。"); return;
@@ -252,17 +256,23 @@ public final class MainActivity extends AppCompatActivity {
         String rival = "对手 " + rivalId + " · " + rivalScore + " 分";
         String clock = "剩余 " + secondsLeft + " 秒" + (rivalFinished ? " · 对手已阵亡" : "");
         gameView.updateMatch(rival, clock);
-        if (gameView.isOver() && dialog != null) dialog.setMessage(rival + "\n" + clock);
+        if (matchStatus != null) matchStatus.setText(rival + "\n" + clock);
     }
 
     private void endMatch(String title, String message) {
+        endMatch(title, message, null);
+    }
+
+    private void endMatch(String title, String message, Integer score) {
         session++;
         client.close();
         dismissDialog();
         audio.stopMusic();
         if (gameView != null) gameView.pauseGame();
-        dialog = new AlertDialog.Builder(this).setTitle(title).setMessage(message)
-                .setCancelable(false).setPositiveButton("返回菜单", (d, w) -> showMenu()).show();
+        LinearLayout panel = resultPanel(title, score);
+        addResultNote(panel, message);
+        addAction(panel, "返回菜单", ArcadeSettings.GOLD, v -> showMenu());
+        showResult(panel);
     }
 
     private void startGame(boolean hexMode) {
@@ -306,18 +316,12 @@ public final class MainActivity extends AppCompatActivity {
         volume.setPadding(0, dp(14), 0, dp(6));
         addVolumeControl(volume);
         controls.addView(volume);
-        ArcadeSettings.Label resume = new ArcadeSettings.Label(this, "继续游戏", ArcadeSettings.GOLD);
-        resume.setFocusable(true);
-        resume.setOnClickListener(v -> {
+        addAction(controls, "继续游戏", ArcadeSettings.GOLD, v -> {
             dismissDialog();
             audio.resume();
             gameView.resumeGame();
         });
-        controls.addView(resume, new LinearLayout.LayoutParams(-1, dp(52)));
-        ArcadeSettings.Label back = new ArcadeSettings.Label(this, "返回菜单", ArcadeSettings.IVORY);
-        back.setFocusable(true);
-        back.setOnClickListener(v -> showMenu());
-        controls.addView(back, new LinearLayout.LayoutParams(-1, dp(52)));
+        addAction(controls, "返回菜单", ArcadeSettings.IVORY, v -> showMenu());
         dialog = new AlertDialog.Builder(this).setView(controls).setCancelable(false).show();
     }
     private void showHexChoice() {
@@ -342,46 +346,88 @@ public final class MainActivity extends AppCompatActivity {
         dialog.show();
     }
 
+    private LinearLayout resultPanel(String title, Integer score) {
+        LinearLayout panel = settingsPanel(title);
+        if (score != null) {
+            addResultNote(panel, "本 局 得 分");
+            panel.addView(new ArcadeSettings.Score(this, score), new LinearLayout.LayoutParams(-1, dp(64)));
+        }
+        return panel;
+    }
+
+    private TextView addResultNote(LinearLayout panel, String message) {
+        TextView note = new TextView(this);
+        note.setText(message);
+        note.setGravity(Gravity.CENTER);
+        note.setTextColor(0xFFBCD1FF);
+        note.setTextSize(15);
+        note.setPadding(0, dp(10), 0, dp(6));
+        panel.addView(note);
+        return note;
+    }
+
+    private void addAction(LinearLayout panel, String name, int color, View.OnClickListener click) {
+        ArcadeSettings.Label action = new ArcadeSettings.Label(this, name, color);
+        action.setFocusable(true);
+        action.setOnClickListener(click);
+        panel.addView(action, new LinearLayout.LayoutParams(-1, dp(52)));
+    }
+
+    private void showResult(LinearLayout panel) {
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(panel);
+        dialog = new AlertDialog.Builder(this).setView(scroll).setCancelable(false).show();
+    }
+
     private void showGameOver(int score, boolean hexMode) {
         audio.stopMusic();
+        dismissDialog();
         if (client != null) {
             client.finish(score);
-            dismissDialog();
-            dialog = new AlertDialog.Builder(this).setTitle("已阵亡 · 得分 " + score)
-                    .setMessage("对手 " + rivalScore + " 分 · 等待结算")
-                    .setNegativeButton("放弃本局", (d, w) -> showMenu()).setCancelable(false).show();
+            LinearLayout panel = resultPanel("等待结算", score);
+            matchStatus = addResultNote(panel, "对手 " + rivalId + " · " + rivalScore + " 分\n剩余 " + secondsLeft + " 秒");
+            addAction(panel, "放弃本局", ArcadeSettings.IVORY, v -> showMenu());
+            showResult(panel);
             return;
         }
         if (hexMode) {
             boolean cleared = gameView != null && gameView.isHexRunCleared();
-            dialog = new AlertDialog.Builder(this)
-                    .setTitle(cleared ? "海克斯试飞通关" : "海克斯试飞结束")
-                    .setMessage("本局得分 " + score)
-                    .setPositiveButton("再来一次", (d, w) -> startGame(true))
-                    .setNegativeButton("返回菜单", (d, w) -> showMenu()).setCancelable(false).create();
-            dialog.show();
+            LinearLayout panel = resultPanel(cleared ? "试飞通关" : "试飞结束", score);
+            addAction(panel, "再来一次", ArcadeSettings.GOLD, v -> startGame(true));
+            addAction(panel, "返回菜单", ArcadeSettings.IVORY, v -> showMenu());
+            showResult(panel);
             return;
         }
+        LinearLayout panel = resultPanel("游戏结束", score);
         EditText id = new EditText(this);
         id.setHint("数字玩家 ID");
+        id.setContentDescription("数字玩家 ID");
         id.setInputType(InputType.TYPE_CLASS_NUMBER);
-        String lastId = getPreferences(MODE_PRIVATE).getString("player_id", "");
-        id.setText(lastId); id.setSelectAllOnFocus(true);
-        AlertDialog result = new AlertDialog.Builder(this).setTitle("游戏结束 · 得分 " + score)
-                .setMessage("输入玩家 ID 保存成绩，同一 ID 保留最高分。")
-                .setView(id).setPositiveButton("保存成绩", null)
-                .setNeutralButton("再来一次", (d, w) -> startGame(false))
-                .setNegativeButton("返回菜单", (d, w) -> showMenu()).setCancelable(false).create();
-        dialog = result;
-        result.setOnShowListener(d -> result.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+        id.setSingleLine();
+        id.setGravity(Gravity.CENTER);
+        id.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        id.setTextColor(ArcadeSettings.IVORY);
+        id.setHintTextColor(0xFF9EAFD3);
+        GradientDrawable field = new GradientDrawable();
+        field.setColor(0xFF101B3B);
+        field.setStroke(dp(2), 0xFF496398);
+        id.setBackground(field);
+        id.setText(getPreferences(MODE_PRIVATE).getString("player_id", ""));
+        id.setSelectAllOnFocus(true);
+        LinearLayout.LayoutParams input = new LinearLayout.LayoutParams(-1, dp(48));
+        input.topMargin = dp(12);
+        panel.addView(id, input);
+        addAction(panel, "保存成绩", ArcadeSettings.GOLD, v -> {
             try {
                 int playerId = Integer.parseInt(id.getText().toString().trim());
                 if (playerId < 0) throw new NumberFormatException();
                 v.setEnabled(false);
-                saveScore(result, id, v, playerId, score);
+                saveScore(dialog, id, v, playerId, score);
             } catch (NumberFormatException e) { id.setError("请输入 0 至 2147483647 的数字 ID"); }
-        }));
-        result.show();
+        });
+        addAction(panel, "再来一次", ArcadeSettings.IVORY, v -> startGame(false));
+        addAction(panel, "返回菜单", ArcadeSettings.IVORY, v -> showMenu());
+        showResult(panel);
     }
 
     private void saveScore(AlertDialog result, EditText id, View button, int playerId, int score) {
@@ -408,7 +454,10 @@ public final class MainActivity extends AppCompatActivity {
     private void showLeaderboard() {
         startActivity(new Intent(this, LeaderboardActivity.class));
     }
-    private void dismissDialog() { if (dialog != null) { dialog.dismiss(); dialog = null; } }
+    private void dismissDialog() {
+        matchStatus = null;
+        if (dialog != null) { dialog.dismiss(); dialog = null; }
+    }
     @Override protected void onResume() {
         super.onResume(); foreground = true;
         if (gameView != null) {
