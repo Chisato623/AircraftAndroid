@@ -1,6 +1,5 @@
 package edu.hitsz.aircraft;
 
-import edu.hitsz.application.Main;
 import edu.hitsz.strategy.EnemyDoubleShootStrategy;
 
 public class EliteEnemyPlus extends AbstractAircraft {
@@ -11,13 +10,5 @@ public class EliteEnemyPlus extends AbstractAircraft {
         this.shootStrategy = new EnemyDoubleShootStrategy();
     }
 
-    @Override
-    public void forward() {
-        super.forward();
-        // 判定 y 轴向下飞行出界
-        if (locationY >= Main.WINDOW_HEIGHT ) {
-            vanish();
-        }
-    }
 
 }

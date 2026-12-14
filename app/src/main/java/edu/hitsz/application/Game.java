@@ -38,6 +38,7 @@ public final class Game implements PropEffectObserver {
     private int spawnCounter, shootCounter, enemyShootCounter, freezeCounter;
     private int score, nextBossScore = 500, backgroundTop;
     private boolean over;
+    private int fieldHeight = Main.WINDOW_HEIGHT;
 
     public Game(int level, Events events) {
         this(level, events, false);
@@ -104,11 +105,37 @@ public final class Game implements PropEffectObserver {
         }
     }
 
-    private static void advanceObjects(List<? extends AbstractFlyingObject> objects, boolean move) {
+    public int getFieldHeight() { return fieldHeight; }
+
+    public void resizeField(int height) {
+        if (height <= 0 || height == fieldHeight) return;
+        float ratio = (float) height / fieldHeight;
+        resizeObjects(enemies, ratio);
+        resizeObjects(heroBullets, ratio);
+        resizeObjects(enemyBullets, ratio);
+        resizeObjects(props, ratio);
+        // Keep the starting position one aircraft height above the bottom.
+        int oldY = hero.getLocationY();
+        int y = oldY == fieldHeight - hero.getHeight()
+                ? height - hero.getHeight() : Math.round(oldY * ratio);
+        fieldHeight = height;
+        placeHero(hero.getLocationX(), y);
+        hero.rememberPosition();
+    }
+
+    private static void resizeObjects(List<? extends AbstractFlyingObject> objects, float ratio) {
+        for (AbstractFlyingObject object : objects) {
+            object.setLocation(object.getLocationX(), (int) (object.getLocationY() * ratio));
+            object.rememberPosition();
+        }
+    }
+
+    private void advanceObjects(List<? extends AbstractFlyingObject> objects, boolean move) {
         for (int i = 0; i < objects.size(); i++) {
             AbstractFlyingObject object = objects.get(i);
             object.rememberPosition();
             if (move) object.forward();
+            if (object.getLocationY() >= fieldHeight) object.vanish();
         }
     }
 
@@ -217,9 +244,13 @@ public final class Game implements PropEffectObserver {
 
     public void moveHero(float x, float y) {
         if (over || isChoosingHex()) return;
+        placeHero(x, y);
+    }
+
+    private void placeHero(float x, float y) {
         float halfWidth = hero.getWidth() / 2f, halfHeight = hero.getHeight() / 2f;
         hero.setLocation(Math.max(halfWidth, Math.min(Main.WINDOW_WIDTH - halfWidth, x)),
-                Math.max(halfHeight, Math.min(Main.WINDOW_HEIGHT - halfHeight, y)));
+                Math.max(halfHeight, Math.min(fieldHeight - halfHeight, y)));
     }
     public HeroAircraft getHero() { return hero; }
     public int getScore() { return score; }

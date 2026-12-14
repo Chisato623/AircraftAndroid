@@ -17,6 +17,7 @@ import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
 import edu.hitsz.application.HexUpgrade;
 import edu.hitsz.application.ImageManager;
 import java.util.List;
@@ -55,7 +56,9 @@ public final class MainActivity extends AppCompatActivity {
         container = new FrameLayout(this);
         container.setBackgroundColor(0xFF071019);
         ViewCompat.setOnApplyWindowInsetsListener(container, (view, insets) -> {
-            Insets bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
+            int types = WindowInsetsCompat.Type.displayCutout();
+            if (gameView == null) types |= WindowInsetsCompat.Type.systemBars();
+            Insets bars = insets.getInsets(types);
             view.setPadding(bars.left, bars.top, bars.right, bars.bottom);
             return insets;
         });
@@ -79,6 +82,8 @@ public final class MainActivity extends AppCompatActivity {
         dismissDialog();
         if (gameView != null) gameView.deactivate();
         gameView = null;
+        WindowCompat.getInsetsController(getWindow(), container).show(WindowInsetsCompat.Type.systemBars());
+        ViewCompat.requestApplyInsets(container);
         audio.stopMusic();
         if (foreground) audio.resume();
         container.removeAllViews();
@@ -258,6 +263,10 @@ public final class MainActivity extends AppCompatActivity {
                     if (current == session) showGameOver(score, hexMode);
                 }, this::showPause, this::showHexChoice);
         if (client != null) gameView.setOnline(client::updateScore);
+        WindowInsetsControllerCompat bars = WindowCompat.getInsetsController(getWindow(), container);
+        bars.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+        bars.hide(WindowInsetsCompat.Type.systemBars());
+        ViewCompat.requestApplyInsets(container);
         container.removeAllViews();
         container.addView(gameView, new FrameLayout.LayoutParams(-1, -1));
         if (foreground) { audio.resume(); gameView.activate(); }

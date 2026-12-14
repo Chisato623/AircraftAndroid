@@ -1,6 +1,5 @@
 package edu.hitsz.basic;
 
-import edu.hitsz.application.Main;
 
 /**
  * 炸弹道具 —— 观察者模式中的具体主题
@@ -16,14 +15,6 @@ public class BombProp extends AbstractProp {
         super(locationX, locationY, speedX, speedY);
     }
 
-    @Override
-    public void forward() {
-        super.forward();
-        // 判定 y 轴向下飞行出界
-        if (locationY >= Main.WINDOW_HEIGHT) {
-            vanish();
-        }
-    }
 
     @Override
     public void effect() {

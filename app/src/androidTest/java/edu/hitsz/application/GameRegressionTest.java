@@ -45,6 +45,37 @@ public class GameRegressionTest {
         assertEquals(Collections.singletonList("bullet_hit"), sounds);
     }
 
+    @Test public void tallFieldKeepsObjectsBeyondOriginalBottomUntilTheyExit() {
+        Game game = new Game(0, events);
+        game.resizeField(1138);
+        assertEquals(1138 - game.getHero().getHeight(), game.getHero().getLocationY());
+        game.enemies.add(new MobEnemy(80, 767, 0, 200, 30));
+        game.enemyBullets.add(new EnemyBullet(100, 767, 0, 200, 10));
+        game.props.add(new HealthProp(120, 767, 0, 200));
+        game.tick();
+        assertEquals(1, game.enemies.size());
+        assertEquals(1, game.enemyBullets.size());
+        assertEquals(1, game.props.size());
+        game.tick();
+        assertTrue(game.enemies.isEmpty());
+        assertTrue(game.enemyBullets.isEmpty());
+        assertTrue(game.props.isEmpty());
+        assertEquals(0, game.getScore());
+    }
+
+    @Test public void resizingKeepsRelativePositionsAndUsesNewTouchBounds() {
+        Game game = new Game(0, events, true);
+        game.resizeField(1100);
+        game.moveHero(240, 900);
+        game.enemies.add(new MobEnemy(120, 800, 0, 5, 30));
+        game.resizeField(550);
+        assertEquals(450, game.getHero().getLocationY());
+        assertEquals(400, game.enemies.get(0).getLocationY());
+        assertEquals(400f, game.enemies.get(0).renderY(0), 0f);
+        game.moveHero(240, 1200);
+        assertEquals((int) (550 - game.getHero().getHeight() / 2f), game.getHero().getLocationY());
+    }
+
     @Test public void enemyLeavingTheBottomIsRemovedWithoutScoring() {
         Game game = new Game(0, events);
         game.enemies.add(new MobEnemy(100, Main.WINDOW_HEIGHT - 2, 0, 1, 30));

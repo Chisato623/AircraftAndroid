@@ -40,7 +40,7 @@ final class BaseGame extends SurfaceView implements SurfaceHolder.Callback, Runn
     private final Resources resources;
     private final Game game;
     private final Runnable pauseRequested;
-    private float scale = 1, offsetX, offsetY, touchX, touchY;
+    private float scale = 1, touchX, touchY;
     private int pointerId = -1;
     private boolean foreground, paused, surfaceReady, redraw;
     private Thread renderThread;
@@ -155,18 +155,20 @@ final class BaseGame extends SurfaceView implements SurfaceHolder.Callback, Runn
     @Override public void surfaceCreated(SurfaceHolder holder) {
         synchronized (stateLock) {
             surfaceReady = true;
-            requestFrame();
-            renderThread = new Thread(this, "AircraftRender");
-            renderThread.start();
         }
     }
 
     @Override public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {
         synchronized (stateLock) {
-            scale = Math.max(0.001f, Math.min(width / (float) Main.WINDOW_WIDTH, height / (float) Main.WINDOW_HEIGHT));
-            offsetX = (width - Main.WINDOW_WIDTH * scale) / 2;
-            offsetY = (height - Main.WINDOW_HEIGHT * scale) / 2;
+            if (!surfaceReady || width <= 0 || height <= 0) return;
+            scale = width / (float) Main.WINDOW_WIDTH;
+            game.resizeField((int) Math.ceil(height * (double) Main.WINDOW_WIDTH / width));
+            pointerId = -1;
             requestFrame();
+            if (renderThread == null) {
+                renderThread = new Thread(this, "AircraftRender");
+                renderThread.start();
+            }
         }
     }
 
@@ -300,16 +302,14 @@ final class BaseGame extends SurfaceView implements SurfaceHolder.Callback, Runn
     private void drawFrame(Canvas canvas, Bitmap background, String fpsLabel, float progress) {
         canvas.drawColor(Color.rgb(7, 14, 25));
         int saved = canvas.save();
-        canvas.translate(offsetX, offsetY);
         canvas.scale(scale, scale);
-        canvas.clipRect(0, 0, Main.WINDOW_WIDTH, Main.WINDOW_HEIGHT);
         // Each tick scrolls one pixel. Wrap the interpolated offset at the tile seam.
         float top = game.getBackgroundTop() - 1f + progress;
         if (top < 0) top += Main.WINDOW_HEIGHT;
-        destination.set(0, top - Main.WINDOW_HEIGHT, Main.WINDOW_WIDTH, top);
-        canvas.drawBitmap(background, null, destination, paint);
-        destination.offset(0, Main.WINDOW_HEIGHT);
-        canvas.drawBitmap(background, null, destination, paint);
+        for (float y = top - Main.WINDOW_HEIGHT; y < game.getFieldHeight(); y += Main.WINDOW_HEIGHT) {
+            destination.set(0, y, Main.WINDOW_WIDTH, y + Main.WINDOW_HEIGHT);
+            canvas.drawBitmap(background, null, destination, paint);
+        }
         drawObjects(canvas, game.getEnemyBullets(), progress);
         drawObjects(canvas, game.getHeroBullets(), progress);
         List<AbstractAircraft> enemies = game.getEnemies();
@@ -329,7 +329,7 @@ final class BaseGame extends SurfaceView implements SurfaceHolder.Callback, Runn
         paint.setColor(Color.YELLOW);
         canvas.drawCircle(hero.getLocationX(), hero.getLocationY(), 5, paint);
         paint.setColor(0xCC0B1423);
-        canvas.drawRect(0, 0, 512, 57, paint);
+        canvas.drawRect(0, 0, Main.WINDOW_WIDTH, 57, paint);
         paint.setColor(Color.WHITE);
         paint.setTextSize(21);
         paint.setFakeBoldText(true);
@@ -356,7 +356,7 @@ final class BaseGame extends SurfaceView implements SurfaceHolder.Callback, Runn
         paint.setTextAlign(Paint.Align.LEFT);
         if ((paused || game.isChoosingHex()) && !game.isOver()) {
             paint.setColor(0x88000000);
-            canvas.drawRect(0, 57, 512, 768, paint);
+            canvas.drawRect(0, 57, Main.WINDOW_WIDTH, game.getFieldHeight(), paint);
         }
         canvas.restoreToCount(saved);
     }
@@ -407,8 +407,8 @@ final class BaseGame extends SurfaceView implements SurfaceHolder.Callback, Runn
     private boolean handleTouch(MotionEvent event) {
         if (game.isChoosingHex()) return true;
         if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
-            float x = (event.getX() - offsetX) / scale, y = (event.getY() - offsetY) / scale;
-            if (x < 0 || x > 512 || y < 0 || y > 768) return false;
+            float x = event.getX() / scale, y = event.getY() / scale;
+            if (x < 0 || x > Main.WINDOW_WIDTH || y < 0 || y > game.getFieldHeight()) return false;
             if (x >= 420 && y <= 57) { performClick(); pauseRequested.run(); return true; }
             if (paused || game.isOver()) return true;
             pointerId = event.getPointerId(0);
