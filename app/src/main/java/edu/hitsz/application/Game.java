@@ -79,14 +79,15 @@ public final class Game implements PropEffectObserver {
             shootCounter = 0;
             heroBullets.addAll(hero.shoot());
         }
-        if (++enemyShootCounter >= (hexRun == null ? enemyShootCycle : hexRun.enemyShootInterval())) {
+        boolean enemyFireActive = freezeCounter == 0;
+        if (enemyFireActive && ++enemyShootCounter >= (hexRun == null ? enemyShootCycle : hexRun.enemyShootInterval())) {
             enemyShootCounter = 0;
             for (AbstractAircraft enemy : enemies) {
                 if (!enemy.notValid()) enemyBullets.addAll(enemy.shoot());
             }
         }
         advanceObjects(heroBullets, true);
-        advanceObjects(enemyBullets, freezeCounter == 0);
+        advanceObjects(enemyBullets, enemyFireActive);
         if (freezeCounter > 0) freezeCounter--;
         advanceObjects(enemies, true);
         advanceObjects(props, true);

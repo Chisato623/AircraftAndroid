@@ -136,6 +136,34 @@ public class GameRegressionTest {
         assertEquals(Arrays.asList("bullet_hit", "game_over"), sounds);
     }
 
+    @Test public void freezePausesEnemyFireAndResumesTheRemainingCooldown() {
+        Game game = new Game(0, events);
+        game.enemySpawnCycle = Double.POSITIVE_INFINITY;
+        game.enemyShootCycle = 3;
+        game.enemies.add(new EliteEnemy(80, 100, 0, 0, 60));
+        game.tick();
+        game.onFrozenCollected();
+        for (int i = 0; i < 125; i++) {
+            game.tick();
+            assertTrue(game.enemyBullets.isEmpty());
+        }
+        assertEquals(0, game.getFreezeTicksLeft());
+        game.tick();
+        assertTrue(game.enemyBullets.isEmpty());
+        game.tick();
+        assertEquals(1, game.enemyBullets.size());
+    }
+
+    @Test public void frozenBulletStillDamagesHeroOnContact() {
+        Game game = new Game(0, events);
+        HeroAircraft hero = game.getHero();
+        game.enemyBullets.add(new EnemyBullet(hero.getLocationX(), hero.getLocationY(), 0, 5, 10));
+        game.onFrozenCollected();
+        game.tick();
+        assertEquals(90, hero.getHp());
+        assertTrue(game.enemyBullets.isEmpty());
+    }
+
     @Test public void bombAndOtherPickupsEmitDifferentSounds() {
         Game game = new Game(0, events);
         int x = game.getHero().getLocationX(), y = game.getHero().getLocationY();
