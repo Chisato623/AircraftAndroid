@@ -110,14 +110,19 @@ public final class MainActivity extends AppCompatActivity {
         hex.setText("海克斯模式"); hex.setOnClickListener(v -> startGame(true)); menu.addView(hex);
         Button board = new Button(this);
         board.setText("排行榜"); board.setOnClickListener(v -> showLeaderboard()); menu.addView(board);
-        addVolumeControl(menu);
+        addVolumeControl(menu, true);
         container.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
     }
 
-    private void addVolumeControl(LinearLayout menu) {
+    private void addVolumeControl(LinearLayout parent, boolean useMenuColors) {
         int percent = Math.round(audio.getVolume() * MAX_VOLUME_PERCENT);
-        TextView label = text("游戏音量 " + percent + "%", 16, Color.WHITE);
-        SeekBar volume = new SeekBar(this);
+        TextView label = new TextView(parent.getContext());
+        label.setText("游戏音量 " + percent + "%");
+        label.setTextSize(16);
+        label.setGravity(Gravity.CENTER);
+        label.setPadding(0, dp(8), 0, dp(8));
+        if (useMenuColors) label.setTextColor(Color.WHITE);
+        SeekBar volume = new SeekBar(parent.getContext());
         volume.setContentDescription("游戏音量");
         volume.setMax(MAX_VOLUME_PERCENT);
         volume.setProgress(percent);
@@ -133,8 +138,8 @@ public final class MainActivity extends AppCompatActivity {
             @Override public void onStartTrackingTouch(SeekBar bar) { }
             @Override public void onStopTrackingTouch(SeekBar bar) { }
         });
-        menu.addView(label);
-        menu.addView(volume, new LinearLayout.LayoutParams(-1, -2));
+        parent.addView(label);
+        parent.addView(volume, new LinearLayout.LayoutParams(-1, -2));
     }
 
     private void startGame(boolean hexMode) {
@@ -156,8 +161,13 @@ public final class MainActivity extends AppCompatActivity {
         gameView.pauseGame();
         audio.pause();
         if (dialog != null && dialog.isShowing()) return;
-        dialog = new AlertDialog.Builder(this).setTitle("游戏已暂停")
-                .setMessage("准备好后继续飞行。")
+        AlertDialog.Builder pauseDialog = new AlertDialog.Builder(this);
+        LinearLayout controls = new LinearLayout(pauseDialog.getContext());
+        controls.setOrientation(LinearLayout.VERTICAL);
+        controls.setPadding(dp(24), dp(8), dp(24), dp(8));
+        addVolumeControl(controls, false);
+        dialog = pauseDialog.setTitle("游戏已暂停")
+                .setView(controls)
                 .setPositiveButton("继续", (d, w) -> {
                     dialog = null; audio.resume(); gameView.resumeGame();
                 }).setNegativeButton("返回菜单", (d, w) -> showMenu())
