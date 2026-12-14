@@ -39,6 +39,7 @@ public final class MainActivity extends AppCompatActivity {
     private boolean foreground;
     private int selectedDifficulty;
     private GameClient client;
+    private RoomLobby lobby;
     private int session, rivalId, rivalScore, secondsLeft;
     private boolean rivalFinished;
     private final ActivityResultLauncher<String> networkPermission = registerForActivityResult(
@@ -77,9 +78,10 @@ public final class MainActivity extends AppCompatActivity {
         });
     }
 
-    private int dp(int value) { return Math.round(value * getResources().getDisplayMetrics().density); }
-    private void showMenu() {
+    int dp(int value) { return Math.round(value * getResources().getDisplayMetrics().density); }
+    void showMenu() {
         session++;
+        closeLobby();
         if (client != null) client.close();
         client = null;
         dismissDialog();
@@ -120,7 +122,7 @@ public final class MainActivity extends AppCompatActivity {
         container.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
     }
 
-    private LinearLayout settingsPanel(String title) {
+    LinearLayout settingsPanel(String title) {
         LinearLayout panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setBackgroundColor(0xFF080D26);
@@ -176,45 +178,46 @@ public final class MainActivity extends AppCompatActivity {
         parent.addView(volume, new LinearLayout.LayoutParams(-1, dp(48)));
     }
 
+    private void closeLobby() {
+        if (lobby != null) lobby.close();
+        lobby = null;
+    }
+
     private void showLobby() {
-        AlertDialog.Builder builder = new AlertDialog.Builder(this);
-        LinearLayout form = new LinearLayout(builder.getContext());
-        form.setOrientation(LinearLayout.VERTICAL);
-        form.setPadding(dp(24), dp(8), dp(24), 0);
-        EditText host = new EditText(form.getContext());
-        host.setHint("服务器 IP 或主机名");
-        host.setSingleLine();
-        host.setText(getPreferences(MODE_PRIVATE).getString("host", "10.0.2.2"));
-        EditText id = new EditText(form.getContext());
-        id.setHint("数字玩家 ID");
-        id.setInputType(InputType.TYPE_CLASS_NUMBER);
-        id.setText(getPreferences(MODE_PRIVATE).getString("player_id", ""));
-        form.addView(host);
-        form.addView(id);
-        AlertDialog lobby = builder.setTitle("双人积分赛")
-                .setMessage("普通难度 · 180 秒 · 阵亡后锁分\n退出或切到后台将取消对局。\n服务器端口 " + Message.PORT)
-                .setView(form).setPositiveButton("开始匹配", null)
-                .setNeutralButton("云排行榜", null).setNegativeButton("返回", null).create();
-        dialog = lobby;
-        lobby.show();
-        View.OnClickListener connect = button -> {
-            String address = host.getText().toString().trim();
-            if (address.isEmpty()) { host.setError("请输入服务器地址"); return; }
-            getPreferences(MODE_PRIVATE).edit().putString("host", address).apply();
-            if (button == lobby.getButton(AlertDialog.BUTTON_NEUTRAL)) {
-                dismissDialog();
-                startActivity(new Intent(this, LeaderboardActivity.class).putExtra("host", address));
-                return;
-            }
-            try {
-                int player = Integer.parseInt(id.getText().toString().trim());
-                if (player < 0) throw new NumberFormatException();
-                getPreferences(MODE_PRIVATE).edit().putString("player_id", String.valueOf(player)).apply();
-                match(address, player);
-            } catch (NumberFormatException e) { id.setError("请输入 0 至 2147483647 的数字 ID"); }
-        };
-        lobby.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(connect);
-        lobby.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(connect);
+        closeLobby();
+        lobby = new RoomLobby(this);
+        lobby.open();
+    }
+
+    void returnToLobby() {
+        showMenu();
+        showLobby();
+    }
+
+    void useRoomClient(GameClient roomClient) {
+        client = roomClient;
+    }
+
+    void startRoomRound(Message start) {
+        rivalId = start.get(0);
+        secondsLeft = start.get(1);
+        rivalScore = 0;
+        rivalFinished = false;
+        startGame(false, start.get(2), start.get(3));
+        updateMatchHud();
+    }
+
+    void stopRoomRound() {
+        session++;
+        if (gameView != null) gameView.pauseGame();
+        audio.stopMusic();
+    }
+
+    void connectCloud(String host, int player, boolean ranking) {
+        closeLobby();
+        dismissDialog();
+        if (ranking) startActivity(new Intent(this, LeaderboardActivity.class).putExtra("host", host));
+        else match(host, player);
     }
 
     private void match(String host, int player) {
@@ -229,7 +232,7 @@ public final class MainActivity extends AppCompatActivity {
         client.start(host, Message.PORT, new Message(Message.Type.JOIN, player));
     }
 
-    private void handleNetwork(Message event) {
+    void handleNetwork(Message event) {
         switch (event.type) {
             case WAIT: dialog.setMessage("连接成功，正在等待另一位玩家…"); return;
             case START:
@@ -253,9 +256,15 @@ public final class MainActivity extends AppCompatActivity {
             case LEFT: endMatch("对手已离线", "本局取消，成绩不计入云排行榜。"); return;
             default: endMatch("联机失败", "请检查服务器地址、网络和服务端运行状态。"); return;
         }
+        updateMatchHud();
+    }
+
+    private void updateMatchHud() {
         if (gameView == null) return;
         String rival = "对手 " + rivalId + " · " + rivalScore + " 分";
-        String clock = "剩余 " + secondsLeft + " 秒" + (rivalFinished ? " · 对手已阵亡" : "");
+        String clock = secondsLeft == Message.SURVIVAL ? "生存赛" : "剩余 " + secondsLeft + " 秒";
+        if (rivalFinished) clock += " · 对手已阵亡";
+        else if (matchStatus != null && secondsLeft == Message.SURVIVAL) clock += " · 等待对手阵亡";
         gameView.updateMatch(rival, clock);
         if (matchStatus != null) matchStatus.setText(rival + "\n" + clock);
     }
@@ -277,10 +286,14 @@ public final class MainActivity extends AppCompatActivity {
     }
 
     private void startGame(boolean hexMode) {
+        startGame(hexMode, client == null ? selectedDifficulty : 1, java.util.concurrent.ThreadLocalRandom.current().nextLong());
+    }
+
+    private void startGame(boolean hexMode, int level, long seed) {
         dismissDialog();
         if (gameView != null) gameView.deactivate();
         int current = session;
-        gameView = new BaseGame(this, client == null ? selectedDifficulty : 1, hexMode, audio.soundEffects(),
+        gameView = new BaseGame(this, level, hexMode, seed, audio.soundEffects(),
                 audio::music, score -> {
                     if (current == session) showGameOver(score, hexMode);
                 }, this::showPause, this::showHexChoice);
@@ -358,7 +371,7 @@ public final class MainActivity extends AppCompatActivity {
         dialog.show();
     }
 
-    private LinearLayout resultPanel(String title, Integer score) {
+    LinearLayout resultPanel(String title, Integer score) {
         LinearLayout panel = settingsPanel(title);
         if (score != null) {
             addResultNote(panel, "本 局 得 分");
@@ -367,7 +380,7 @@ public final class MainActivity extends AppCompatActivity {
         return panel;
     }
 
-    private TextView addResultNote(LinearLayout panel, String message) {
+    TextView addResultNote(LinearLayout panel, String message) {
         TextView note = new TextView(this);
         note.setText(message);
         note.setGravity(Gravity.CENTER);
@@ -378,14 +391,14 @@ public final class MainActivity extends AppCompatActivity {
         return note;
     }
 
-    private void addAction(LinearLayout panel, String name, int color, View.OnClickListener click) {
+    void addAction(LinearLayout panel, String name, int color, View.OnClickListener click) {
         ArcadeSettings.Label action = new ArcadeSettings.Label(this, name, color);
         action.setFocusable(true);
         action.setOnClickListener(click);
         panel.addView(action, new LinearLayout.LayoutParams(-1, dp(52)));
     }
 
-    private void showResult(LinearLayout panel) {
+    void showResult(LinearLayout panel) {
         ScrollView scroll = new ScrollView(this);
         scroll.addView(panel);
         dialog = new AlertDialog.Builder(this).setView(scroll).setCancelable(false).show();
@@ -397,7 +410,8 @@ public final class MainActivity extends AppCompatActivity {
         if (client != null) {
             client.finish(score);
             LinearLayout panel = resultPanel("等待结算", score);
-            matchStatus = addResultNote(panel, "对手 " + rivalId + " · " + rivalScore + " 分\n剩余 " + secondsLeft + " 秒");
+            matchStatus = addResultNote(panel, "");
+            updateMatchHud();
             addAction(panel, "放弃本局", ArcadeSettings.IVORY, v -> showMenu());
             showResult(panel);
             return;
@@ -466,7 +480,7 @@ public final class MainActivity extends AppCompatActivity {
     private void showLeaderboard() {
         startActivity(new Intent(this, LeaderboardActivity.class));
     }
-    private void dismissDialog() {
+    void dismissDialog() {
         matchStatus = null;
         if (dialog != null) { dialog.dismiss(); dialog = null; }
     }
@@ -484,7 +498,7 @@ public final class MainActivity extends AppCompatActivity {
     }
     @Override protected void onPause() {
         foreground = false;
-        if (client != null) showMenu();
+        if (client != null || lobby != null) showMenu();
         if (gameView != null) gameView.deactivate();
         audio.pause();
         super.onPause();
@@ -495,6 +509,7 @@ public final class MainActivity extends AppCompatActivity {
     }
     @Override protected void onDestroy() {
         session++;
+        closeLobby();
         if (client != null) client.close();
         dismissDialog();
         if (gameView != null) gameView.deactivate();

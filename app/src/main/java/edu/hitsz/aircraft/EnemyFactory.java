@@ -8,11 +8,14 @@ public abstract class EnemyFactory {
     public abstract AbstractAircraft createEnemy();
 
     public static AbstractAircraft createRandomEnemy() {
-        double rand = Math.random();
-        if (rand < 0.5) return new MobEnemyFactory().createEnemy();
-        if (rand < 0.8) return new EliteEnemyFactory().createEnemy();
-        if (rand < 0.95) return new EliteEnemyPlusFactory().createEnemy();
-        return new EliteEnemyProFactory().createEnemy();
+        return createRandomEnemy(Math.random(), Math.random());
+    }
+
+    public static AbstractAircraft createRandomEnemy(double rand, double lane) {
+        if (rand < 0.5) return new MobEnemyFactory().createEnemy(lane);
+        if (rand < 0.8) return new EliteEnemyFactory().createEnemy(lane);
+        if (rand < 0.95) return new EliteEnemyPlusFactory().createEnemy(lane);
+        return new EliteEnemyProFactory().createEnemy(lane);
     }
 
     public static AbstractAircraft createBoss() {

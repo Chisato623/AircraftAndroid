@@ -67,7 +67,7 @@ final class BaseGame extends SurfaceView implements SurfaceHolder.Callback, Runn
         }
     }
 
-    BaseGame(Context context, int difficulty, boolean hexMode, MySoundPool sounds, Consumer<Boolean> bossMusic,
+    BaseGame(Context context, int difficulty, boolean hexMode, long seed, MySoundPool sounds, Consumer<Boolean> bossMusic,
              IntConsumer gameOver, Runnable pauseRequested, Runnable hexChoiceReady) {
         super(context);
         this.difficulty = difficulty;
@@ -78,7 +78,7 @@ final class BaseGame extends SurfaceView implements SurfaceHolder.Callback, Runn
             @Override public void bossMusic(boolean boss) { onUi(() -> bossMusic.accept(boss)); }
             @Override public void gameOver(int score) { onUi(() -> gameOver.accept(score)); }
             @Override public void hexChoiceReady() { onUi(hexChoiceReady); }
-        }, hexMode);
+        }, hexMode, seed);
         setContentDescription("飞机大战：拖动手指移动飞机，自动射击。右上角暂停。");
         setFocusable(true);
         setKeepScreenOn(true);

@@ -17,10 +17,14 @@ public final class GameClient implements AutoCloseable {
     private volatile boolean finished;
     private int sent, ticks;
     private boolean finishSent;
+    private final BlockingQueue<Message> commands = new ArrayBlockingQueue<>(16);
+    private boolean playing;
 
     public GameClient(Consumer<Message> listener) { this.listener = listener; }
 
     public void start(String host, int port, Message request) {
+        boolean room = request.type == HOST_ROOM || request.type == JOIN_ROOM;
+        playing = request.type == JOIN;
         new Thread(() -> {
             try {
                 socket.connect(new InetSocketAddress(host, port), 5000);
@@ -28,14 +32,18 @@ public final class GameClient implements AutoCloseable {
                 socket.setTcpNoDelay(true);
                 DataOutputStream out = new DataOutputStream(new BufferedOutputStream(socket.getOutputStream()));
                 request.write(out);
-                if (request.type == JOIN)
+                if (playing || room)
                     writer.scheduleWithFixedDelay(() -> sendChanges(out), 100, 100, TimeUnit.MILLISECONDS);
                 DataInputStream in = new DataInputStream(new BufferedInputStream(socket.getInputStream()));
                 while (!closed.get()) {
                     Message event = Message.read(in);
+                    if (room && event.type == ROOM_START) resetRound(true);
+                    if (room && event.type == RESULT) resetRound(false);
                     if (event.type != PONG) listener.accept(event);
                     switch (event.type) {
-                        case RESULT: case LEFT: case DUPLICATE: case BOARD: case ERROR: return;
+                        case RESULT: if (!room) return; break;
+                        case ROOM_FULL: case WRONG_ROOM:
+                        case LEFT: case DUPLICATE: case BOARD: case ERROR: return;
                         default: break;
                     }
                 }
@@ -45,18 +53,32 @@ public final class GameClient implements AutoCloseable {
         }, "AircraftNetwork").start();
     }
 
-    public void updateScore(int value) { score = value; }
-    public void finish(int value) { score = value; finished = true; }
+    public void command(Message message) {
+        if (!closed.get() && !commands.offer(message)) closeSocket();
+    }
+
+    private synchronized void resetRound(boolean active) {
+        playing = active;
+        score = sent = 0;
+        finished = finishSent = false;
+    }
+
+    public synchronized void updateScore(int value) { if (playing && !finished) score = value; }
+    public synchronized void finish(int value) { if (playing) { score = value; finished = true; } }
+
+    private synchronized Message scoreChange() {
+        if (!playing || finishSent || (!finished && score == sent)) return null;
+        sent = score;
+        finishSent = finished;
+        return new Message(finished ? FINISH : SCORE, sent);
+    }
 
     private void sendChanges(DataOutputStream out) {
         try {
-            boolean done = finished;
-            int latest = score;
-            if (!finishSent && (done || latest != sent)) {
-                new Message(done ? FINISH : SCORE, latest).write(out);
-                sent = latest;
-                finishSent = done;
-            }
+            Message next;
+            while ((next = commands.poll()) != null) next.write(out);
+            Message change = scoreChange();
+            if (change != null) change.write(out);
             if (++ticks == 20) {
                 ticks = 0;
                 new Message(PING).write(out);

@@ -4,14 +4,19 @@ import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
 
-/** A connection handles one match or one ranking request. Length excludes itself. */
+/** Length-prefixed TCP frames. Room connections may span multiple rounds. */
 public final class Message {
     public static final int PORT = 9527;
+    /** ROOM_INFO, CONFIG and ROOM_START encode untimed play as zero seconds. */
+    public static final int SURVIVAL = 0;
     public static final int TOP = 10;
     public enum Type {
         JOIN(1, 1), WAIT(2, 0), START(3, 2), SCORE(4, 1), FINISH(5, 1),
         CLOCK(6, 1), RESULT(7, 2), LEFT(8, 0), DUPLICATE(9, 0),
-        RANK(10, 0), BOARD(11, -1), PING(12, 0), PONG(13, 0), ERROR(14, 0);
+        RANK(10, 0), BOARD(11, -1), PING(12, 0), PONG(13, 0), ERROR(14, 0),
+        HOST_ROOM(15, 2), JOIN_ROOM(16, 2), ROOM_INFO(17, 5), READY(18, 1),
+        CONFIG(19, 2), BEGIN(20, 0), COUNTDOWN(21, 1), ROOM_START(22, 4),
+        ROOM_FULL(23, 0), WRONG_ROOM(24, 0), REMATCH(25, 0);
 
         final int code, count;
         Type(int code, int count) { this.code = code; this.count = count; }

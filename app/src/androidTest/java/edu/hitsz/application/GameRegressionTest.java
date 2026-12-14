@@ -29,6 +29,21 @@ public class GameRegressionTest {
         ImageManager.initialize(InstrumentationRegistry.getInstrumentation().getTargetContext().getResources());
         gameOverEvents = 0;
     }
+    @Test public void roomSeedReproducesEnemyWaves() {
+        Game a = new Game(1, events, false, 9021);
+        Game b = new Game(1, events, false, 9021);
+        for (int tick = 0; tick < 120; tick++) {
+            a.tick();
+            b.tick();
+            assertEquals(a.enemies.size(), b.enemies.size());
+            for (int i = 0; i < a.enemies.size(); i++) {
+                assertEquals(a.enemies.get(i).getClass(), b.enemies.get(i).getClass());
+                assertEquals(a.enemies.get(i).getLocationX(), b.enemies.get(i).getLocationX());
+            }
+        }
+        assertFalse(a.enemies.isEmpty());
+    }
+
     @Test public void automaticFireDestroysEnemyAndScoresOnce() {
         Game game = new Game(0, events);
         game.enemySpawnCycle = Double.POSITIVE_INFINITY;

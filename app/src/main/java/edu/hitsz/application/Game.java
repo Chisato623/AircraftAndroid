@@ -7,6 +7,7 @@ import edu.hitsz.strategy.HeroTwinWingShootStrategy;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.SplittableRandom;
 
 /** Fixed-step game model. Callers serialize simulation, input and rendering. */
 public final class Game implements PropEffectObserver {
@@ -35,6 +36,7 @@ public final class Game implements PropEffectObserver {
     private final AbstractDifficulty difficulty;
     private final Events events;
     private final HexRun hexRun;
+    private final SplittableRandom spawns, supplyDrops;
     private int spawnCounter, shootCounter, enemyShootCounter, freezeCounter;
     private int score, nextBossScore = 500, backgroundTop;
     private boolean over;
@@ -45,6 +47,13 @@ public final class Game implements PropEffectObserver {
     }
 
     public Game(int level, Events events, boolean hexMode) {
+        this(level, events, hexMode, new SplittableRandom().nextLong());
+    }
+
+    public Game(int level, Events events, boolean hexMode, long seed) {
+        SplittableRandom random = new SplittableRandom(seed);
+        spawns = random.split();
+        supplyDrops = random.split();
         this.events = events;
         hexRun = hexMode ? new HexRun(level) : null;
         hero = HeroAircraft.newGame();
@@ -144,7 +153,7 @@ public final class Game implements PropEffectObserver {
         if (++spawnCounter >= enemySpawnCycle) {
             spawnCounter = 0;
             if (enemies.size() < 5) {
-                AbstractAircraft enemy = EnemyFactory.createRandomEnemy();
+                AbstractAircraft enemy = EnemyFactory.createRandomEnemy(spawns.nextDouble(), spawns.nextDouble());
                 enemy.scaleHp(enemyHpFactor);
                 enemy.scaleSpeed(enemySpeedFactor);
                 enemies.add(enemy);
@@ -213,7 +222,7 @@ public final class Game implements PropEffectObserver {
         int drops = enemy instanceof BossEnemy ? 3 : (score % 50 == 0 ? 1 : 0);
         if (enemy instanceof BossEnemy) events.bossMusic(false);
         for (int i = 0; i < drops; i++) {
-            AbstractProp prop = PropFactory.createRandomProp();
+            AbstractProp prop = PropFactory.createRandomProp(supplyDrops);
             prop.setObserver(this);
             props.add(prop);
         }
